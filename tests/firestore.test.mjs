@@ -43,6 +43,7 @@ test('solo se aceptan mensajes con formato conocido y tamaño razonable', async 
   await assertSucceeds(setDoc(doc(db, 'messages', 'game'), { ...base, type: 'game', game: 'jenga', gameId: 'abc123' }));
   await assertSucceeds(setDoc(doc(db, 'messages', 'card'), { ...base, type: 'msncard', card: { titulo: 'Hola', efecto: 'corazones' } }));
   await assertSucceeds(setDoc(doc(db, 'messages', 'video'), { ...base, type: 'video', video: 'data:video/webm;base64,' + 'A'.repeat(5000), duration: 5 }));
+  await assertSucceeds(setDoc(doc(db, 'messages', 'modelo'), { ...base, type: 'model', model: 'data:model/gltf-binary;base64,' + 'A'.repeat(5000), name: 'estrella.fbx' }));
   await assertFails(setDoc(doc(db, 'messages', 'tipo'), { ...base, type: 'cosa-rara', video: 'x' }));
   await assertFails(setDoc(doc(db, 'messages', 'extra'), { ...base, type: 'text', text: 'Hola', admin: true }));
   await assertFails(setDoc(doc(db, 'messages', 'vacio'), { ...base, type: 'text', text: '' }));
@@ -51,6 +52,8 @@ test('solo se aceptan mensajes con formato conocido y tamaño razonable', async 
   await assertFails(setDoc(doc(db, 'messages', 'muchas'), { ...base, type: 'image', images: [img, img, img, img, img] }));
   await assertFails(setDoc(doc(db, 'messages', 'video-grande'), { ...base, type: 'video', video: 'data:video/webm;base64,' + 'A'.repeat(910000), duration: 5 }));
   await assertFails(setDoc(doc(db, 'messages', 'video-largo'), { ...base, type: 'video', video: 'data:video/webm;base64,' + 'A'.repeat(5000), duration: 31 }));
+  await assertFails(setDoc(doc(db, 'messages', 'modelo-grande'), { ...base, type: 'model', model: 'data:model/gltf-binary;base64,' + 'A'.repeat(910000), name: 'grande.fbx' }));
+  await assertFails(setDoc(doc(db, 'messages', 'modelo-nombre-largo'), { ...base, type: 'model', model: 'data:model/gltf-binary;base64,' + 'A'.repeat(5000), name: 'a'.repeat(121) }));
   await assertFails(setDoc(doc(db, 'messages', 'juego-raro'), { ...base, type: 'game', game: 'ajedrez', gameId: 'x' }));
 });
 test('leídos y reacciones no permiten modificar el contenido ni otro chat', async () => {

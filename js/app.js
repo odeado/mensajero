@@ -18,6 +18,7 @@ import { captureDestination, unreadInChat } from "./workflow.js";
 import { loadFailed, saveFailed, removeFailed } from "./send-store.js";
 import { createDictation } from "./dictation.js?v=frase-unica-20261030";
 import { initVideoCalls } from "./video-calls.js?v=20261104";
+import { openModelViewerFromFile, openModelViewerFromDataUrl } from "./model-viewer.js";
 
 // ---------- Firebase ----------
 const app = initializeApp(firebaseConfig);
@@ -70,6 +71,7 @@ const mediaSubmenu = $("media-submenu");
 const mediaVideoCall = $("media-video-call");
 const mediaPhotos = $("media-photos");
 const mediaVideo = $("media-video");
+const mediaModel = $("media-model");
 const btnEmoji = $("btn-emoji");
 const btnGames = $("btn-games");
 const btnSendCard = $("btn-send-card");
@@ -81,6 +83,7 @@ const photoModal = $("photo-source-modal");
 const videoInput = $("video-input");
 const videoCameraInput = $("video-camera-input");
 const videoSourceModal = $("video-source-modal");
+const modelInput = $("model-input");
 const lightbox = $("lightbox-modal");
 const lightboxContainer = $("lightbox-container");
 const lightboxImg = $("lightbox-img");
@@ -597,6 +600,7 @@ function incoming(m) {
   const body = m.type === "image" ? "📷 Foto"
     : m.type === "audio" ? "🎙️ Nota de voz"
     : m.type === "video" ? "🎥 Video"
+    : m.type === "model" ? "🧊 Modelo 3D"
     : m.type === "textart" ? `✨ ${m.text || ""}`
     : m.type === "msncard" ? `🎁 ${m.card?.titulo || "Te envió una presentación"}`
     : m.type === "game" ? `🎮 Te invitó a jugar ${GAMES[m.game]?.name || ""}`
@@ -631,6 +635,7 @@ function messageSearchText(m) {
   if (m.type === "image") parts.push("foto imagen");
   else if (m.type === "audio") parts.push("nota de voz audio");
   else if (m.type === "video") parts.push("video clip");
+  else if (m.type === "model") parts.push("modelo 3d", String(m.name || ""));
   else if (m.type === "textart") parts.push("texto grande", String(m.text || ""));
   else if (m.type === "msncard") parts.push("presentacion tarjeta", m.card?.titulo || "", m.card?.texto || "");
   else if (m.type === "game") parts.push("juego", GAMES[m.game]?.name || "");
@@ -649,6 +654,7 @@ function messagePreview(m) {
   if (m.type === "image") return "📷 Foto";
   if (m.type === "audio") return "🎙️ Nota de voz";
   if (m.type === "video") return "🎥 Video";
+  if (m.type === "model") return "🧊 Modelo 3D";
   if (m.type === "textart") return `✨ ${m.text || ""}`;
   if (m.type === "msncard") return `🎁 ${m.card?.titulo || "Presentación"}`;
   if (m.type === "game") return `🎮 ${GAMES[m.game]?.name || "Juego"}`;
@@ -659,6 +665,7 @@ function messageIcon(m) {
   if (m.type === "image") return "fa-image";
   if (m.type === "audio") return "fa-microphone";
   if (m.type === "video") return "fa-video";
+  if (m.type === "model") return "fa-cube";
   if (m.type === "textart") return "fa-wand-magic-sparkles";
   if (m.type === "msncard") return "fa-gift";
   if (m.type === "game") return "fa-gamepad";
@@ -925,6 +932,12 @@ mediaVideo.addEventListener("click", () => {
   hideMediaSubmenu();
   closeTools();
   videoSourceModal.classList.remove("hidden");
+});
+
+mediaModel.addEventListener("click", () => {
+  hideMediaSubmenu();
+  closeTools();
+  pickPhoto(modelInput);
 });
 
 // Cerrar submenú al hacer click fuera
@@ -1416,6 +1429,25 @@ async function handleVideoInput(e) {
 
 videoInput.addEventListener("change", handleVideoInput);
 videoCameraInput.addEventListener("change", handleVideoInput);
+
+// ---------- Modelo 3D (.fbx local, se envía convertido a GLB si queda liviano) ----------
+modelInput.addEventListener("change", async (e) => {
+  const inputEl = e.currentTarget;
+  const files = Array.from(inputEl.files || []);
+  const target = inputEl._destination || captureDestination(me, currentChatId);
+  inputEl.value = "";
+  if (!me || !files.length) return;
+  const file = files[0];
+  if (!/\.fbx$/i.test(file.name)) return toast("Elige un archivo .fbx");
+
+  await openModelViewerFromFile(file, {
+    onSend: async (dataUrl, name) => {
+      if (me?.uid !== target.uid) return;
+      await sendMessage({ type: "model", model: dataUrl, name }, target);
+      toast("Modelo enviado 🧊");
+    }
+  });
+});
 
 // ---------- Álbum de fotos del chat ----------
 let albumBusy = false;
@@ -2323,6 +2355,23 @@ function buildBubble(id, m, pending) {
     vid.playsInline = true;
     vid.preload = "metadata";
     wrap.appendChild(vid);
+    el.appendChild(wrap);
+  } else if (m.type === "model" && typeof m.model === "string" && m.model.startsWith("data:model/")) {
+    el.classList.add("card-bubble");
+    const wrap = document.createElement("div");
+    wrap.className = "msncard-bubble";
+    const icon = document.createElement("div");
+    icon.className = "msncard-bubble-icon";
+    icon.textContent = "🧊";
+    const info = document.createElement("div");
+    info.className = "msncard-bubble-info";
+    const strong = document.createElement("strong");
+    strong.textContent = m.name || "Modelo 3D";
+    const small = document.createElement("small");
+    small.textContent = "Toca para ver y girar con el dedo";
+    info.append(strong, small);
+    wrap.append(icon, info);
+    wrap.addEventListener("click", () => openModelViewerFromDataUrl(m.model, m.name));
     el.appendChild(wrap);
   } else if (m.type === "msncard" && m.card) {
     el.classList.add("card-bubble");

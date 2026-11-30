@@ -1,0 +1,240 @@
+// Visor 3D táctil: abre archivos .FBX del equipo y modelos ya convertidos a GLB
+// recibidos por el chat. three.js se carga recién cuando se abre el visor
+// (import dinámico), para no pesar la carga inicial del chat.
+const MODEL_LIMIT = 850_000; // igual criterio que fotos/audio/video: mensajes livianos en Firestore
+
+let three = null; // { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter }
+
+async function loadThree() {
+  if (three) return three;
+  const [THREE, { OrbitControls }, { FBXLoader }, { GLTFLoader }, { GLTFExporter }] = await Promise.all([
+    import("three"),
+    import("three/addons/controls/OrbitControls.js"),
+    import("three/addons/loaders/FBXLoader.js"),
+    import("three/addons/loaders/GLTFLoader.js"),
+    import("three/addons/exporters/GLTFExporter.js")
+  ]);
+  three = { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter };
+  return three;
+}
+
+let current = null; // visor abierto actualmente (solo uno a la vez)
+
+function disposeMaterial(m) {
+  for (const key of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap", "bumpMap", "specularMap"]) {
+    if (m[key]) m[key].dispose();
+  }
+  m.dispose();
+}
+
+function disposeObject(obj) {
+  obj.traverse((c) => {
+    if (c.geometry) c.geometry.dispose();
+    if (c.material) {
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      mats.forEach(disposeMaterial);
+    }
+  });
+}
+
+function closeModelViewer() {
+  if (!current) return;
+  cancelAnimationFrame(current.raf);
+  window.removeEventListener("resize", current.onResize);
+  if (current.object) disposeObject(current.object);
+  current.controls.dispose();
+  current.renderer.dispose();
+  current.overlay.remove();
+  current = null;
+}
+
+function fitCameraToObject(THREE, camera, controls, object) {
+  const box = new THREE.Box3().setFromObject(object);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  object.position.sub(center); // centrar el modelo en el origen
+  const dist = maxDim * 1.8;
+  camera.position.set(dist, dist * 0.65, dist);
+  camera.near = Math.max(maxDim / 100, 0.001);
+  camera.far = maxDim * 100;
+  camera.updateProjectionMatrix();
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
+async function buildViewer(title) {
+  const { THREE, OrbitControls } = await loadThree();
+
+  const overlay = document.createElement("div");
+  overlay.className = "model-viewer-overlay";
+  overlay.innerHTML =
+    '<div class="model-viewer-head">' +
+      '<strong class="model-viewer-title"></strong>' +
+      '<button type="button" class="model-viewer-close" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button>' +
+    '</div>' +
+    '<div class="model-viewer-stage"></div>' +
+    '<p class="model-viewer-hint">👆 Un dedo: girar · ✌️ Dos dedos: acercar / mover</p>' +
+    '<div class="model-viewer-actions"></div>';
+  overlay.querySelector(".model-viewer-title").textContent = title || "Modelo 3D";
+  document.body.appendChild(overlay);
+
+  const stage = overlay.querySelector(".model-viewer-stage");
+  overlay.querySelector(".model-viewer-close").addEventListener("click", closeModelViewer);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  stage.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3a3a, 1.15));
+  const dir = new THREE.DirectionalLight(0xffffff, 0.9);
+  dir.position.set(3, 5, 4);
+  scene.add(dir);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  // Un dedo gira, dos dedos acercan/mueven (son los valores por defecto de OrbitControls).
+
+  function resize() {
+    const w = stage.clientWidth || 1, h = stage.clientHeight || 1;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  function animate() {
+    current.raf = requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+  }
+
+  current = { overlay, renderer, scene, camera, controls, object: null, onResize: resize, raf: 0 };
+  animate();
+
+  return {
+    THREE,
+    overlay,
+    scene,
+    setHint(text) { overlay.querySelector(".model-viewer-hint").textContent = text; },
+    setObject(obj) {
+      if (current.object) { scene.remove(current.object); disposeObject(current.object); }
+      current.object = obj;
+      scene.add(obj);
+      fitCameraToObject(THREE, camera, controls, obj);
+    }
+  };
+}
+
+function stripTexturesDeep(object) {
+  const removed = [];
+  object.traverse((c) => {
+    if (!c.material) return;
+    const mats = Array.isArray(c.material) ? c.material : [c.material];
+    for (const m of mats) {
+      for (const key of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap", "bumpMap", "specularMap"]) {
+        if (m[key]) { removed.push([m, key, m[key]]); m[key] = null; }
+      }
+      m.needsUpdate = true;
+    }
+  });
+  return () => { for (const [m, key, val] of removed) { m[key] = val; m.needsUpdate = true; } };
+}
+
+function arrayBufferToDataUrl(buf, mime) {
+  let binary = "";
+  const bytes = new Uint8Array(buf);
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
+async function exportObjectAsGLB(object) {
+  const { GLTFExporter } = await loadThree();
+  const exporter = new GLTFExporter();
+  const toGLB = () => new Promise((resolve, reject) => {
+    exporter.parse(object, resolve, reject, { binary: true });
+  });
+
+  let buf = await toGLB();
+  let dataUrl = arrayBufferToDataUrl(buf, "model/gltf-binary");
+  if (dataUrl.length > MODEL_LIMIT) {
+    // Las texturas suelen ser lo más pesado: reintentamos sin ellas (queda con color liso).
+    const restore = stripTexturesDeep(object);
+    try {
+      buf = await toGLB();
+      dataUrl = arrayBufferToDataUrl(buf, "model/gltf-binary");
+    } finally {
+      restore();
+    }
+  }
+  if (dataUrl.length > MODEL_LIMIT) throw new Error("modelo-muy-grande");
+  return dataUrl;
+}
+
+// Abre un archivo .FBX elegido en el equipo. Si se pasa onSend, agrega un botón
+// para convertirlo a GLB y enviarlo al chat (solo si queda liviano).
+export async function openModelViewerFromFile(file, { onSend } = {}) {
+  const viewer = await buildViewer(file.name);
+  let obj;
+  try {
+    const { FBXLoader } = await loadThree();
+    const buf = await file.arrayBuffer();
+    obj = new FBXLoader().parse(buf, "");
+    viewer.setObject(obj);
+  } catch (err) {
+    console.error(err);
+    viewer.setHint("No se pudo leer ese archivo. ¿Es un .fbx válido?");
+    return;
+  }
+
+  if (onSend) {
+    const actions = viewer.overlay.querySelector(".model-viewer-actions");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "modal-btn primary";
+    btn.textContent = "Enviar al chat";
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "Preparando…";
+      try {
+        const dataUrl = await exportObjectAsGLB(obj);
+        await onSend(dataUrl, file.name);
+        btn.textContent = "Enviado ✅";
+      } catch (err) {
+        console.error(err);
+        btn.disabled = false;
+        btn.textContent = "Enviar al chat";
+        if (err?.message === "modelo-muy-grande") {
+          viewer.setHint("Este modelo pesa demasiado para enviarse (muchos polígonos o texturas grandes). Puedes seguir viéndolo aquí.");
+        } else {
+          viewer.setHint("No se pudo preparar el envío.");
+        }
+      }
+    });
+    actions.appendChild(btn);
+  }
+}
+
+// Abre un modelo ya recibido por el chat (guardado como GLB en base64).
+export async function openModelViewerFromDataUrl(dataUrl, name) {
+  const viewer = await buildViewer(name || "Modelo 3D");
+  try {
+    const { GLTFLoader } = await loadThree();
+    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(bytes.buffer, "", resolve, reject));
+    viewer.setObject(gltf.scene);
+  } catch (err) {
+    console.error(err);
+    viewer.setHint("No se pudo abrir ese modelo.");
+  }
+}

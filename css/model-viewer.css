@@ -1,0 +1,70 @@
+/* Visor 3D táctil (archivos .FBX y modelos recibidos) */
+.model-viewer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  background: radial-gradient(circle at center, rgba(20, 24, 28, 0.97), rgba(5, 7, 9, 0.99));
+  display: flex;
+  flex-direction: column;
+  animation: fadeIn 0.25s ease-out;
+}
+
+.model-viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  color: #fff;
+}
+
+.model-viewer-title {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 80vw;
+}
+
+.model-viewer-close {
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  color: #fff;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.model-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  touch-action: none;
+}
+
+.model-viewer-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.model-viewer-hint {
+  text-align: center;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.6));
+  font-size: 12.5px;
+  margin: 0;
+  padding: 10px 16px;
+}
+
+.model-viewer-actions {
+  display: flex;
+  justify-content: center;
+  padding: 0 16px 18px;
+}
+
+.model-viewer-actions .modal-btn {
+  min-width: 180px;
+}

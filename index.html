@@ -30,6 +30,16 @@
   <link rel="stylesheet" href="css/themes.css?v=20261104">
   <link rel="stylesheet" href="css/video-calls.css?v=20261104">
   <link rel="stylesheet" href="css/pictionary-rounds.css?v=20261104">
+  <link rel="stylesheet" href="css/model-viewer.css?v=modelo3d-20261130">
+  <!-- three.js (visor 3D): se descarga solo cuando se abre el visor, gracias al import map -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 <body>
 
@@ -173,6 +183,13 @@
                 <small>Clip corto (unos segundos)</small>
               </span>
             </button>
+            <button type="button" role="menuitem" id="media-model" class="media-submenu-item">
+              <span class="media-submenu-icon">🧊</span>
+              <span class="media-submenu-text">
+                <strong>Modelo 3D</strong>
+                <small>Abrir un archivo .fbx y girarlo</small>
+              </span>
+            </button>
           </div>
         </div>
         <button type="button" id="mic-btn"><span>🎙️</span>Nota de voz</button>
@@ -201,6 +218,7 @@
       <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
       <input type="file" id="video-input" accept="video/*" class="hidden">
       <input type="file" id="video-camera-input" accept="video/*" capture="environment" class="hidden">
+      <input type="file" id="model-input" accept=".fbx,.FBX" class="hidden">
       <input type="file" id="card-file-input" accept=".msncard,.json" class="hidden">
       <button type="button" class="icon-btn tools-toggle" id="tools-toggle" aria-label="Abrir funciones" aria-expanded="false" aria-controls="tools-panel">
         <span aria-hidden="true">+</span>
@@ -507,6 +525,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="js/app.js?v=video-20261125"></script>
+  <script type="module" src="js/app.js?v=modelo3d-20261130"></script>
 </body>
 </html>

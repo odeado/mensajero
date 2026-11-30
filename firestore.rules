@@ -45,6 +45,10 @@ service cloud.firestore {
           && d.keys().hasOnly(baseKeys().concat(['video', 'duration']))
           && d.video is string && d.video.size() > 0 && d.video.size() <= 900000
           && d.duration is number && d.duration >= 0 && d.duration <= 30)
+        || (d.type == 'model'
+          && d.keys().hasOnly(baseKeys().concat(['model', 'name']))
+          && d.model is string && d.model.size() > 0 && d.model.size() <= 900000
+          && d.get('name', '') is string && d.get('name', '').size() <= 120)
         || (d.type == 'game'
           && d.keys().hasOnly(baseKeys().concat(['game', 'gameId']))
           && d.game in ['gato', 'cuatro', 'damas', 'cachipun', 'jenga', 'pictionary']
