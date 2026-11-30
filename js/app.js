@@ -1441,10 +1441,10 @@ modelInput.addEventListener("change", async (e) => {
   if (!/\.fbx$/i.test(file.name)) return toast("Elige un archivo .fbx");
 
   await openModelViewerFromFile(file, {
-    onSend: async (dataUrl, name) => {
+    onSend: async (dataUrl, name, { reduced } = {}) => {
       if (me?.uid !== target.uid) return;
       await sendMessage({ type: "model", model: dataUrl, name }, target);
-      toast("Modelo enviado 🧊");
+      toast(reduced ? "Modelo enviado (se redujo la calidad para que pesara menos) 🧊" : "Modelo enviado 🧊");
     }
   });
 });

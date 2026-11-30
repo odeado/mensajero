@@ -3,18 +3,20 @@
 // (import dinámico), para no pesar la carga inicial del chat.
 const MODEL_LIMIT = 850_000; // igual criterio que fotos/audio/video: mensajes livianos en Firestore
 
-let three = null; // { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter }
+let three = null; // { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter, SimplifyModifier }
 
 async function loadThree() {
   if (three) return three;
-  const [THREE, { OrbitControls }, { FBXLoader }, { GLTFLoader }, { GLTFExporter }] = await Promise.all([
+  const [THREE, { OrbitControls }, { FBXLoader }, { GLTFLoader }, { GLTFExporter }, { SimplifyModifier }, BufferGeometryUtils] = await Promise.all([
     import("three"),
     import("three/addons/controls/OrbitControls.js"),
     import("three/addons/loaders/FBXLoader.js"),
     import("three/addons/loaders/GLTFLoader.js"),
-    import("three/addons/exporters/GLTFExporter.js")
+    import("three/addons/exporters/GLTFExporter.js"),
+    import("three/addons/modifiers/SimplifyModifier.js"),
+    import("three/addons/utils/BufferGeometryUtils.js")
   ]);
-  three = { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter };
+  three = { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter, SimplifyModifier, BufferGeometryUtils };
   return three;
 }
 
@@ -155,27 +157,65 @@ function arrayBufferToDataUrl(buf, mime) {
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
+// Reduce la cantidad de triángulos de cada malla (mientras más grande, más se nota).
+// Devuelve una función para restaurar las geometrías originales.
+function simplifyDeep(object, { SimplifyModifier, BufferGeometryUtils }, ratio) {
+  const modifier = new SimplifyModifier();
+  const swapped = [];
+  object.traverse((c) => {
+    if (!c.isMesh || !c.geometry?.attributes?.position) return;
+    // Muchos exportadores (incluido FBX) entregan "triangle soup": un vértice repetido
+    // por cada esquina de triángulo. Soldamos primero los duplicados para saber cuántos
+    // vértices distintos hay en realidad; si no, un % del total puede borrar casi toda la malla.
+    let welded = c.geometry;
+    try { welded = BufferGeometryUtils.mergeVertices(c.geometry); } catch { /* seguimos sin soldar */ }
+    const count = welded.attributes.position.count;
+    if (count < 300) return; // ya es chica, no vale la pena simplificarla
+    const removeCount = Math.min(Math.floor(count * ratio), count - 12);
+    if (removeCount < 1) return;
+    try {
+      const simplified = modifier.modify(welded, removeCount);
+      swapped.push([c, c.geometry]);
+      c.geometry = simplified;
+    } catch (err) {
+      console.warn("No se pudo simplificar una malla, se deja igual:", err);
+    }
+  });
+  return () => { for (const [c, geo] of swapped) c.geometry = geo; };
+}
+
+// Intenta exportar a GLB probando, en orden, menos calidad cada vez hasta que entre
+// en el límite de Firestore. Devuelve { dataUrl, reduced } (reduced = si tuvo que bajar calidad).
+const EXPORT_TIERS = [
+  { strip: false, simplifyRatio: 0 },
+  { strip: true, simplifyRatio: 0 },
+  { strip: true, simplifyRatio: 0.5 },
+  { strip: true, simplifyRatio: 0.75 },
+  { strip: true, simplifyRatio: 0.9 }
+];
+
 async function exportObjectAsGLB(object) {
-  const { GLTFExporter } = await loadThree();
-  const exporter = new GLTFExporter();
+  const three = await loadThree();
+  const exporter = new three.GLTFExporter();
   const toGLB = () => new Promise((resolve, reject) => {
     exporter.parse(object, resolve, reject, { binary: true });
   });
 
-  let buf = await toGLB();
-  let dataUrl = arrayBufferToDataUrl(buf, "model/gltf-binary");
-  if (dataUrl.length > MODEL_LIMIT) {
-    // Las texturas suelen ser lo más pesado: reintentamos sin ellas (queda con color liso).
-    const restore = stripTexturesDeep(object);
+  let dataUrl = null;
+  for (let i = 0; i < EXPORT_TIERS.length; i++) {
+    const tier = EXPORT_TIERS[i];
+    const restoreTex = tier.strip ? stripTexturesDeep(object) : () => {};
+    const restoreGeo = tier.simplifyRatio > 0 ? simplifyDeep(object, three, tier.simplifyRatio) : () => {};
     try {
-      buf = await toGLB();
+      const buf = await toGLB();
       dataUrl = arrayBufferToDataUrl(buf, "model/gltf-binary");
     } finally {
-      restore();
+      restoreGeo();
+      restoreTex();
     }
+    if (dataUrl && dataUrl.length <= MODEL_LIMIT) return { dataUrl, reduced: i > 0 };
   }
-  if (dataUrl.length > MODEL_LIMIT) throw new Error("modelo-muy-grande");
-  return dataUrl;
+  throw new Error("modelo-muy-grande");
 }
 
 // Abre un archivo .FBX elegido en el equipo. Si se pasa onSend, agrega un botón
@@ -204,9 +244,10 @@ export async function openModelViewerFromFile(file, { onSend } = {}) {
       btn.disabled = true;
       btn.textContent = "Preparando…";
       try {
-        const dataUrl = await exportObjectAsGLB(obj);
-        await onSend(dataUrl, file.name);
+        const { dataUrl, reduced } = await exportObjectAsGLB(obj);
+        await onSend(dataUrl, file.name, { reduced });
         btn.textContent = "Enviado ✅";
+        if (reduced) viewer.setHint("Se redujo un poco la calidad para que pesara menos de 1MB.");
       } catch (err) {
         console.error(err);
         btn.disabled = false;
