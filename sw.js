@@ -1,10 +1,11 @@
 // Service worker: permite instalar la app como PWA, abrir sin señal y recibir notificaciones activas.
 // Estrategia "red primero" con respaldo en caché para que siempre esté al día.
-const CACHE = "chat-modelo3d-20261130";
+const CACHE = "chat-visor-20261210";
 
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
+  "./visor.html",
   "./manifest.webmanifest",
   "./icons/favicon.png",
   "./icons/icon-192.png",
@@ -17,8 +18,10 @@ const PRECACHE_ASSETS = [
   "./css/features.css",
   "./css/composer.css",
   "./css/themes.css",
+  "./css/model-viewer.css",
   "./js/app.js",
-  "./js/notify.js"
+  "./js/notify.js",
+  "./js/model-viewer.js"
 ];
 
 self.addEventListener("install", (e) => {

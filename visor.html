@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Visor 3D 🧊</title>
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="css/model-viewer.css?v=visor-20261210">
+  <!-- three.js se descarga solo cuando se abre un modelo (ver js/model-viewer.js) -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #0b0d10;
+      color: #fff;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .visor-landing {
+      text-align: center;
+      max-width: 420px;
+      width: 100%;
+    }
+    .visor-landing h1 {
+      font-size: 22px;
+      margin: 0 0 8px;
+    }
+    .visor-landing p {
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 13.5px;
+      margin: 0 0 24px;
+      line-height: 1.5;
+    }
+    .visor-drop {
+      display: block;
+      border: 2px dashed rgba(255, 255, 255, 0.18);
+      border-radius: 18px;
+      padding: 40px 20px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .visor-drop:hover,
+    .visor-drop.drag {
+      border-color: rgba(0, 168, 132, 0.65);
+      background: rgba(0, 168, 132, 0.07);
+    }
+    .visor-drop i {
+      font-size: 34px;
+      color: #00a884;
+      display: block;
+      margin-bottom: 12px;
+    }
+    .visor-drop strong {
+      display: block;
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+    .visor-drop small {
+      color: rgba(255, 255, 255, 0.5);
+    }
+    .visor-note {
+      margin-top: 18px;
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.35);
+    }
+  </style>
+</head>
+<body>
+  <div class="visor-landing" id="landing">
+    <h1>🧊 Visor 3D</h1>
+    <p>Abre un archivo .fbx y gíralo con el dedo (un dedo gira, dos dedos acercan/mueven). No se sube a ningún lado: se queda en tu equipo.</p>
+    <label class="visor-drop" id="drop" for="file-input">
+      <i class="fa-solid fa-cube"></i>
+      <strong>Elegir archivo .fbx</strong>
+      <small>o arrástralo aquí</small>
+    </label>
+    <input type="file" id="file-input" accept=".fbx,.FBX" style="display:none;">
+    <p class="visor-note">Modelos pesados pueden tardar unos segundos en abrir.</p>
+  </div>
+
+  <script type="module">
+    import { openModelViewerFromFile } from "./js/model-viewer.js";
+
+    const drop = document.getElementById("drop");
+    const input = document.getElementById("file-input");
+
+    function openFile(file) {
+      if (!file) return;
+      if (!/\.fbx$/i.test(file.name)) {
+        alert("Elige un archivo .fbx");
+        return;
+      }
+      openModelViewerFromFile(file);
+    }
+
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      input.value = "";
+      openFile(file);
+    });
+
+    ["dragover", "dragenter"].forEach((ev) =>
+      drop.addEventListener(ev, (e) => {
+        e.preventDefault();
+        drop.classList.add("drag");
+      })
+    );
+    ["dragleave", "drop"].forEach((ev) =>
+      drop.addEventListener(ev, (e) => {
+        e.preventDefault();
+        drop.classList.remove("drag");
+      })
+    );
+    drop.addEventListener("drop", (e) => openFile(e.dataTransfer?.files?.[0]));
+  </script>
+</body>
+</html>
