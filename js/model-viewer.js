@@ -218,19 +218,29 @@ async function exportObjectAsGLB(object) {
   throw new Error("modelo-muy-grande");
 }
 
-// Abre un archivo .FBX elegido en el equipo. Si se pasa onSend, agrega un botón
-// para convertirlo a GLB y enviarlo al chat (solo si queda liviano).
-export async function openModelViewerFromFile(file, { onSend } = {}) {
+// Abre un archivo .FBX o .GLB elegido en el equipo. Si se pasa onSend, agrega un
+// botón para convertirlo a GLB y enviarlo al chat (solo si queda liviano). Si
+// además se pasa onSendLarge, cuando ni reduciendo calidad entra en el chat, se
+// usa ese respaldo (por ejemplo: subir el archivo original a la nube) sin perder
+// calidad.
+export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}) {
   const viewer = await buildViewer(file.name);
+  const isGLB = /\.glb$/i.test(file.name);
   let obj;
   try {
-    const { FBXLoader } = await loadThree();
     const buf = await file.arrayBuffer();
-    obj = new FBXLoader().parse(buf, "");
+    if (isGLB) {
+      const { GLTFLoader } = await loadThree();
+      const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(buf, "", resolve, reject));
+      obj = gltf.scene;
+    } else {
+      const { FBXLoader } = await loadThree();
+      obj = new FBXLoader().parse(buf, "");
+    }
     viewer.setObject(obj);
   } catch (err) {
     console.error(err);
-    viewer.setHint("No se pudo leer ese archivo. ¿Es un .fbx válido?");
+    viewer.setHint("No se pudo leer ese archivo. ¿Es un .fbx o .glb válido?");
     return;
   }
 
@@ -248,8 +258,20 @@ export async function openModelViewerFromFile(file, { onSend } = {}) {
         await onSend(dataUrl, file.name, { reduced });
         btn.textContent = "Enviado ✅";
         if (reduced) viewer.setHint("Se redujo un poco la calidad para que pesara menos de 1MB.");
+        return;
       } catch (err) {
         console.error(err);
+        if (err?.message === "modelo-muy-grande" && onSendLarge) {
+          btn.textContent = "Subiendo a la nube…";
+          try {
+            await onSendLarge(file);
+            btn.textContent = "Enviado ✅";
+            viewer.setHint("Era muy pesado para el chat normal, así que se subió completo a la nube ☁️ (sin perder calidad).");
+            return;
+          } catch (err2) {
+            console.error(err2);
+          }
+        }
         btn.disabled = false;
         btn.textContent = "Enviar al chat";
         if (err?.message === "modelo-muy-grande") {
@@ -277,5 +299,27 @@ export async function openModelViewerFromDataUrl(dataUrl, name) {
   } catch (err) {
     console.error(err);
     viewer.setHint("No se pudo abrir ese modelo.");
+  }
+}
+
+// Abre un .FBX o .GLB original que se bajó de la nube (llega como Blob, no como File).
+export async function openModelViewerFromBlob(blob, name) {
+  const viewer = await buildViewer(name || "Modelo 3D");
+  const isGLB = /\.glb$/i.test(name || "");
+  try {
+    const buf = await blob.arrayBuffer();
+    let obj;
+    if (isGLB) {
+      const { GLTFLoader } = await loadThree();
+      const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(buf, "", resolve, reject));
+      obj = gltf.scene;
+    } else {
+      const { FBXLoader } = await loadThree();
+      obj = new FBXLoader().parse(buf, "");
+    }
+    viewer.setObject(obj);
+  } catch (err) {
+    console.error(err);
+    viewer.setHint("No se pudo leer ese archivo.");
   }
 }

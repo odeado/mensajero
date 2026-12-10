@@ -1,0 +1,94 @@
+// Subida/bajada de archivos pesados a Google Drive, con UNA cuenta de Google
+// compartida por los tres (no cada quien la suya): sin tarjeta, sin servidor
+// propio. Se usa SOLO como respaldo: cuando una foto, un video o un modelo 3D
+// no entra comprimido en un mensaje normal, se sube completo acá; el mensaje
+// de Firestore solo guarda el id de ese archivo (la "key"). Como todos
+// autorizan con la misma cuenta, no hace falta compartir nada entre ellos:
+// quien lo sube y quien lo baja ven el mismo Drive.
+//
+// Hay que completar GOOGLE_CLIENT_ID en config.js antes de que esto funcione
+// (ver google-drive/LEEME.md).
+import { GOOGLE_CLIENT_ID } from "./config.js";
+
+const SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+let gisPromise = null;
+function loadGIS() {
+  if (gisPromise) return gisPromise;
+  gisPromise = new Promise((resolve, reject) => {
+    if (window.google?.accounts?.oauth2) return resolve(window.google);
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.onload = () => (window.google?.accounts?.oauth2 ? resolve(window.google) : reject(new Error("sin-google-oauth2")));
+    s.onerror = () => reject(new Error("no-se-pudo-cargar-google"));
+    document.head.appendChild(s);
+  });
+  return gisPromise;
+}
+
+let tokenClient = null;
+let cachedToken = null; // { access_token, expiresAt }
+
+// Pide un token de acceso a la cuenta de Google compartida. La primera vez
+// muestra un popup para elegir/iniciar sesión con esa cuenta; después,
+// mientras el token siga vigente (~1 hora), no vuelve a preguntar.
+async function getAccessToken() {
+  if (cachedToken && cachedToken.expiresAt > Date.now() + 10_000) return cachedToken.access_token;
+  if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith("TU-")) {
+    throw new Error("google-no-configurado");
+  }
+  const google = await loadGIS();
+  if (!tokenClient) {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPE,
+      callback: () => {} // se reemplaza en cada pedido (ver abajo)
+    });
+  }
+  return new Promise((resolve, reject) => {
+    tokenClient.callback = (resp) => {
+      if (resp.error) return reject(new Error(resp.error));
+      cachedToken = { access_token: resp.access_token, expiresAt: Date.now() + (resp.expires_in || 3600) * 1000 };
+      resolve(resp.access_token);
+    };
+    tokenClient.error_callback = (err) => reject(new Error(err?.type || "google-cancelado"));
+    tokenClient.requestAccessToken();
+  });
+}
+
+// Sube un File/Blob a Drive. Devuelve { key, size } para guardar en el mensaje.
+export async function uploadToCloud(fileOrBlob, name) {
+  const token = await getAccessToken();
+
+  const metadata = { name: name || "archivo" };
+  const form = new FormData();
+  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+  form.append("file", fileOrBlob);
+
+  const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form
+  });
+  if (!res.ok) throw new Error("no-se-pudo-subir");
+  const data = await res.json();
+  return { key: data.id, size: Number(data.size) || fileOrBlob.size || 0 };
+}
+
+// Baja un archivo subido antes (por su key = id de Drive) y devuelve un Blob.
+export async function downloadFromCloud(key) {
+  const token = await getAccessToken();
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(key)}?alt=media`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) throw new Error("no-se-pudo-bajar");
+  return res.blob();
+}
+
+export function formatBytes(n) {
+  const num = Number(n) || 0;
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${Math.round(num / 1024)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}

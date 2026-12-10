@@ -39,3 +39,11 @@ export const videoCallConfig = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   credentialsEndpoint: ''
 };
+
+// ---------- Nube (respaldo para fotos/videos/modelos que no entran comprimidos) ----------
+// Se usa UNA sola cuenta de Google dedicada a esto (ya creada aparte, solo para MSN).
+// Los tres autorizan con esa misma cuenta cuando el navegador lo pida — nadie ve
+// ni toca esta configuración, queda puesta de una vez. Ver google-drive/LEEME.md.
+
+// El "Client ID" que te da Google Cloud Console al crear las credenciales OAuth.
+export const GOOGLE_CLIENT_ID = "TU-CLIENT-ID.apps.googleusercontent.com";

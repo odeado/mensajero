@@ -89,13 +89,13 @@
 <body>
   <div class="visor-landing" id="landing">
     <h1>🧊 Visor 3D</h1>
-    <p>Abre un archivo .fbx y gíralo con el dedo (un dedo gira, dos dedos acercan/mueven). No se sube a ningún lado: se queda en tu equipo.</p>
+    <p>Abre un archivo .fbx o .glb y gíralo con el dedo (un dedo gira, dos dedos acercan/mueven). No se sube a ningún lado: se queda en tu equipo.</p>
     <label class="visor-drop" id="drop" for="file-input">
       <i class="fa-solid fa-cube"></i>
-      <strong>Elegir archivo .fbx</strong>
+      <strong>Elegir archivo .fbx o .glb</strong>
       <small>o arrástralo aquí</small>
     </label>
-    <input type="file" id="file-input" accept=".fbx,.FBX" style="display:none;">
+    <input type="file" id="file-input" accept=".fbx,.FBX,.glb,.GLB" style="display:none;">
     <p class="visor-note">Modelos pesados pueden tardar unos segundos en abrir.</p>
   </div>
 
@@ -107,8 +107,8 @@
 
     function openFile(file) {
       if (!file) return;
-      if (!/\.fbx$/i.test(file.name)) {
-        alert("Elige un archivo .fbx");
+      if (!/\.(fbx|glb)$/i.test(file.name)) {
+        alert("Elige un archivo .fbx o .glb");
         return;
       }
       openModelViewerFromFile(file);

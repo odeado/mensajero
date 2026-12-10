@@ -18,7 +18,8 @@ import { captureDestination, unreadInChat } from "./workflow.js";
 import { loadFailed, saveFailed, removeFailed } from "./send-store.js";
 import { createDictation } from "./dictation.js?v=frase-unica-20261030";
 import { initVideoCalls } from "./video-calls.js?v=20261104";
-import { openModelViewerFromFile, openModelViewerFromDataUrl } from "./model-viewer.js";
+import { openModelViewerFromFile, openModelViewerFromDataUrl, openModelViewerFromBlob } from "./model-viewer.js";
+import { uploadToCloud, downloadFromCloud, formatBytes } from "./cloud-files.js";
 
 // ---------- Firebase ----------
 const app = initializeApp(firebaseConfig);
@@ -601,6 +602,7 @@ function incoming(m) {
     : m.type === "audio" ? "🎙️ Nota de voz"
     : m.type === "video" ? "🎥 Video"
     : m.type === "model" ? "🧊 Modelo 3D"
+    : m.type === "file" ? `${fileKindEmoji(m.kind)} ${m.name || "Archivo"}`
     : m.type === "textart" ? `✨ ${m.text || ""}`
     : m.type === "msncard" ? `🎁 ${m.card?.titulo || "Te envió una presentación"}`
     : m.type === "game" ? `🎮 Te invitó a jugar ${GAMES[m.game]?.name || ""}`
@@ -636,6 +638,7 @@ function messageSearchText(m) {
   else if (m.type === "audio") parts.push("nota de voz audio");
   else if (m.type === "video") parts.push("video clip");
   else if (m.type === "model") parts.push("modelo 3d", String(m.name || ""));
+  else if (m.type === "file") parts.push("archivo nube", String(m.kind || ""), String(m.name || ""));
   else if (m.type === "textart") parts.push("texto grande", String(m.text || ""));
   else if (m.type === "msncard") parts.push("presentacion tarjeta", m.card?.titulo || "", m.card?.texto || "");
   else if (m.type === "game") parts.push("juego", GAMES[m.game]?.name || "");
@@ -655,10 +658,20 @@ function messagePreview(m) {
   if (m.type === "audio") return "🎙️ Nota de voz";
   if (m.type === "video") return "🎥 Video";
   if (m.type === "model") return "🧊 Modelo 3D";
+  if (m.type === "file") return `${fileKindEmoji(m.kind)} ${m.name || "Archivo"}`;
   if (m.type === "textart") return `✨ ${m.text || ""}`;
   if (m.type === "msncard") return `🎁 ${m.card?.titulo || "Presentación"}`;
   if (m.type === "game") return `🎮 ${GAMES[m.game]?.name || "Juego"}`;
   return String(m.text || "");
+}
+
+// El tipo "file" es el respaldo en la nube: mismo emoji/ícono que el tipo
+// comprimido que reemplaza (foto, video o modelo), según m.kind.
+function fileKindEmoji(kind) {
+  return kind === "photo" ? "📷" : kind === "video" ? "🎥" : "🧊";
+}
+function fileKindFaIcon(kind) {
+  return kind === "photo" ? "fa-image" : kind === "video" ? "fa-video" : "fa-cube";
 }
 
 function messageIcon(m) {
@@ -666,6 +679,7 @@ function messageIcon(m) {
   if (m.type === "audio") return "fa-microphone";
   if (m.type === "video") return "fa-video";
   if (m.type === "model") return "fa-cube";
+  if (m.type === "file") return fileKindFaIcon(m.kind);
   if (m.type === "textart") return "fa-wand-magic-sparkles";
   if (m.type === "msncard") return "fa-gift";
   if (m.type === "game") return "fa-gamepad";
@@ -1265,10 +1279,19 @@ async function sendPhotoFiles(files, target = captureDestination(me, currentChat
       await sendMessage({ type: "image", images, motion: effect, frame: postal }, target);
     } else {
       for (let i = 0; i < list.length; i++) {
-        // En la foto viva el marco se dibuja en pantalla, no dentro de la imagen.
-        const image = await compressImage(list[i], { postal: live ? false : postal });
-        if (live) await sendMessage({ type: "image", image, motion: effect, frame: postal }, target);
-        else await sendMessage({ type: "image", image }, target);
+        const f = list[i];
+        try {
+          // En la foto viva el marco se dibuja en pantalla, no dentro de la imagen.
+          const image = await compressImage(f, { postal: live ? false : postal });
+          if (live) await sendMessage({ type: "image", image, motion: effect, frame: postal }, target);
+          else await sendMessage({ type: "image", image }, target);
+        } catch (err) {
+          if (String(err?.message) !== "Imagen demasiado grande") throw err;
+          // Ni comprimiéndola entra en un mensaje: se sube completa a la nube.
+          toast("Esa foto pesa mucho; subiéndola completa a la nube…");
+          const { key, size } = await uploadToCloud(f, f.name);
+          await sendMessage({ type: "file", key, size, kind: "photo", name: f.name, mime: f.type || "image/jpeg" }, target);
+        }
         if (i < list.length - 1) await new Promise((r) => setTimeout(r, 250));
       }
     }
@@ -1410,13 +1433,22 @@ async function sendVideoFiles(files, target = captureDestination(me, currentChat
   if (!list.length) return toast("Solo se pueden enviar videos.");
   if (list.length > 1) toast("Por ahora se envía un video a la vez.");
 
+  const file = list[0];
   try {
     toast("Preparando video…");
-    const { video, duration } = await compressVideo(list[0]);
+    const { video, duration } = await compressVideo(file);
     await sendMessage({ type: "video", video, duration }, target);
   } catch (err) {
     console.error(err);
-    toast("No se pudo preparar ese video. Prueba uno más corto.");
+    try {
+      // No hubo forma de comprimirlo lo suficiente: se sube completo a la nube.
+      toast("Ese video pesa mucho; subiéndolo completo a la nube…");
+      const { key, size } = await uploadToCloud(file, file.name);
+      await sendMessage({ type: "file", key, size, kind: "video", name: file.name, mime: file.type || "video/mp4" }, target);
+    } catch (err2) {
+      console.error(err2);
+      toast("No se pudo enviar ese video.");
+    }
   }
 }
 
@@ -1438,13 +1470,20 @@ modelInput.addEventListener("change", async (e) => {
   inputEl.value = "";
   if (!me || !files.length) return;
   const file = files[0];
-  if (!/\.fbx$/i.test(file.name)) return toast("Elige un archivo .fbx");
+  if (!/\.(fbx|glb)$/i.test(file.name)) return toast("Elige un archivo .fbx o .glb");
 
   await openModelViewerFromFile(file, {
     onSend: async (dataUrl, name, { reduced } = {}) => {
       if (me?.uid !== target.uid) return;
       await sendMessage({ type: "model", model: dataUrl, name }, target);
       toast(reduced ? "Modelo enviado (se redujo la calidad para que pesara menos) 🧊" : "Modelo enviado 🧊");
+    },
+    onSendLarge: async (modelFile) => {
+      if (me?.uid !== target.uid) return;
+      // Ni simplificándolo entra en el chat: se sube el archivo original a la nube, sin perder calidad.
+      const { key, size } = await uploadToCloud(modelFile, modelFile.name);
+      const mime = /\.glb$/i.test(modelFile.name) ? "model/gltf-binary" : "model/fbx";
+      await sendMessage({ type: "file", key, size, kind: "model", name: modelFile.name, mime }, target);
     }
   });
 });
@@ -2372,6 +2411,44 @@ function buildBubble(id, m, pending) {
     info.append(strong, small);
     wrap.append(icon, info);
     wrap.addEventListener("click", () => openModelViewerFromDataUrl(m.model, m.name));
+    el.appendChild(wrap);
+  } else if (m.type === "file" && typeof m.key === "string") {
+    el.classList.add("card-bubble");
+    const wrap = document.createElement("div");
+    wrap.className = "msncard-bubble";
+    const icon = document.createElement("div");
+    icon.className = "msncard-bubble-icon";
+    icon.textContent = fileKindEmoji(m.kind);
+    const info = document.createElement("div");
+    info.className = "msncard-bubble-info";
+    const strong = document.createElement("strong");
+    strong.textContent = m.name || "Archivo";
+    const small = document.createElement("small");
+    small.textContent = `Pesaba mucho para el chat · ${formatBytes(m.size)} · toca para ${m.kind === "model" ? "ver" : "abrir"}`;
+    info.append(strong, small);
+    wrap.append(icon, info);
+    wrap.addEventListener("click", async () => {
+      if (wrap.dataset.busy) return;
+      wrap.dataset.busy = "1";
+      const prevText = small.textContent;
+      small.textContent = "Descargando…";
+      try {
+        const blob = await downloadFromCloud(m.key);
+        if (m.kind === "model") {
+          await openModelViewerFromBlob(blob, m.name);
+        } else {
+          const url = URL.createObjectURL(blob);
+          window.open(url, "_blank");
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        }
+      } catch (err) {
+        console.error(err);
+        toast("No se pudo bajar ese archivo de la nube.");
+      } finally {
+        small.textContent = prevText;
+        delete wrap.dataset.busy;
+      }
+    });
     el.appendChild(wrap);
   } else if (m.type === "msncard" && m.card) {
     el.classList.add("card-bubble");

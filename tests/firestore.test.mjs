@@ -44,6 +44,7 @@ test('solo se aceptan mensajes con formato conocido y tamaño razonable', async 
   await assertSucceeds(setDoc(doc(db, 'messages', 'card'), { ...base, type: 'msncard', card: { titulo: 'Hola', efecto: 'corazones' } }));
   await assertSucceeds(setDoc(doc(db, 'messages', 'video'), { ...base, type: 'video', video: 'data:video/webm;base64,' + 'A'.repeat(5000), duration: 5 }));
   await assertSucceeds(setDoc(doc(db, 'messages', 'modelo'), { ...base, type: 'model', model: 'data:model/gltf-binary;base64,' + 'A'.repeat(5000), name: 'estrella.fbx' }));
+  await assertSucceeds(setDoc(doc(db, 'messages', 'archivo-nube'), { ...base, type: 'file', key: '123-abc.fbx', size: 15000000, kind: 'model', name: 'stand.fbx', mime: 'model/fbx' }));
   await assertFails(setDoc(doc(db, 'messages', 'tipo'), { ...base, type: 'cosa-rara', video: 'x' }));
   await assertFails(setDoc(doc(db, 'messages', 'extra'), { ...base, type: 'text', text: 'Hola', admin: true }));
   await assertFails(setDoc(doc(db, 'messages', 'vacio'), { ...base, type: 'text', text: '' }));
@@ -54,6 +55,9 @@ test('solo se aceptan mensajes con formato conocido y tamaño razonable', async 
   await assertFails(setDoc(doc(db, 'messages', 'video-largo'), { ...base, type: 'video', video: 'data:video/webm;base64,' + 'A'.repeat(5000), duration: 31 }));
   await assertFails(setDoc(doc(db, 'messages', 'modelo-grande'), { ...base, type: 'model', model: 'data:model/gltf-binary;base64,' + 'A'.repeat(910000), name: 'grande.fbx' }));
   await assertFails(setDoc(doc(db, 'messages', 'modelo-nombre-largo'), { ...base, type: 'model', model: 'data:model/gltf-binary;base64,' + 'A'.repeat(5000), name: 'a'.repeat(121) }));
+  await assertFails(setDoc(doc(db, 'messages', 'archivo-sin-kind'), { ...base, type: 'file', key: 'abc.fbx', size: 1000, name: 'x.fbx' }));
+  await assertFails(setDoc(doc(db, 'messages', 'archivo-kind-raro'), { ...base, type: 'file', key: 'abc.fbx', size: 1000, kind: 'documento', name: 'x.fbx' }));
+  await assertFails(setDoc(doc(db, 'messages', 'archivo-sin-key'), { ...base, type: 'file', size: 1000, kind: 'model', name: 'x.fbx' }));
   await assertFails(setDoc(doc(db, 'messages', 'juego-raro'), { ...base, type: 'game', game: 'ajedrez', gameId: 'x' }));
 });
 test('leídos y reacciones no permiten modificar el contenido ni otro chat', async () => {
