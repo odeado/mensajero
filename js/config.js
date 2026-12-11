@@ -46,4 +46,4 @@ export const videoCallConfig = {
 // ni toca esta configuración, queda puesta de una vez. Ver google-drive/LEEME.md.
 
 // El "Client ID" que te da Google Cloud Console al crear las credenciales OAuth.
-export const GOOGLE_CLIENT_ID = "TU-CLIENT-ID.apps.googleusercontent.com";
+export const GOOGLE_CLIENT_ID = "326695016779-padrkffj16en1fs841ci3resmnd40fg5.apps.googleusercontent.com";
