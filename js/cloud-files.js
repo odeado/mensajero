@@ -27,6 +27,15 @@ function loadGIS() {
   return gisPromise;
 }
 
+// Precarga el script de Google (sin pedir login) para que, cuando haga falta
+// subir algo pesado, el popup de inicio de sesión se abra al toque sin demora:
+// los navegadores solo dejan abrir ese popup si pasa justo después de un clic,
+// y cargar el script por primera vez tarda lo suficiente como para perder esa
+// "ventana". Conviene llamarla apenas arranca la app, sin esperar su resultado.
+export function preloadGoogleIdentity() {
+  loadGIS().catch(() => {}); // si falla (sin red, bloqueado), se reintenta solo cuando haga falta
+}
+
 let tokenClient = null;
 let cachedToken = null; // { access_token, expiresAt }
 

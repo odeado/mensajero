@@ -250,7 +250,32 @@ export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}
     btn.type = "button";
     btn.className = "modal-btn primary";
     btn.textContent = "Enviar al chat";
-    btn.addEventListener("click", async () => {
+
+    // El popup de inicio de sesión de Google solo se puede abrir en respuesta
+    // DIRECTA a un clic: si pasan pasos async de por medio (como intentar
+    // comprimir el modelo primero), el navegador lo bloquea. Por eso, si hace
+    // falta subir a la nube, no se hace automático: se cambia el botón para
+    // pedir un segundo clic explícito, y ESE clic es el que abre el popup.
+    async function handleUploadClick() {
+      btn.disabled = true;
+      btn.textContent = "Subiendo a la nube…";
+      try {
+        await onSendLarge(file);
+        btn.textContent = "Enviado ✅";
+        viewer.setHint("Se subió completo a la nube ☁️ (sin perder calidad).");
+      } catch (err2) {
+        console.error(err2);
+        btn.disabled = false;
+        btn.textContent = "Subir a la nube ☁️";
+        viewer.setHint(
+          err2?.message === "google-cancelado" || err2?.message === "access_denied" || err2?.message === "popup_failed_to_open"
+            ? "No se pudo iniciar sesión con Google (¿cancelaste, o el navegador bloqueó la ventana?). Toca de nuevo para reintentar."
+            : "No se pudo subir a la nube. Toca de nuevo para reintentar."
+        );
+      }
+    }
+
+    async function handleSendClick() {
       btn.disabled = true;
       btn.textContent = "Preparando…";
       try {
@@ -262,15 +287,12 @@ export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}
       } catch (err) {
         console.error(err);
         if (err?.message === "modelo-muy-grande" && onSendLarge) {
-          btn.textContent = "Subiendo a la nube…";
-          try {
-            await onSendLarge(file);
-            btn.textContent = "Enviado ✅";
-            viewer.setHint("Era muy pesado para el chat normal, así que se subió completo a la nube ☁️ (sin perder calidad).");
-            return;
-          } catch (err2) {
-            console.error(err2);
-          }
+          btn.removeEventListener("click", handleSendClick);
+          btn.addEventListener("click", handleUploadClick);
+          btn.disabled = false;
+          btn.textContent = "Subir a la nube ☁️";
+          viewer.setHint("Pesa demasiado para el chat normal. Toca \"Subir a la nube\" para mandarlo completo, sin perder calidad (puede pedirte iniciar sesión con Google).");
+          return;
         }
         btn.disabled = false;
         btn.textContent = "Enviar al chat";
@@ -280,7 +302,9 @@ export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}
           viewer.setHint("No se pudo preparar el envío.");
         }
       }
-    });
+    }
+
+    btn.addEventListener("click", handleSendClick);
     actions.appendChild(btn);
   }
 }

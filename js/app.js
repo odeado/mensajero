@@ -19,7 +19,9 @@ import { loadFailed, saveFailed, removeFailed } from "./send-store.js";
 import { createDictation } from "./dictation.js?v=frase-unica-20261030";
 import { initVideoCalls } from "./video-calls.js?v=20261104";
 import { openModelViewerFromFile, openModelViewerFromDataUrl, openModelViewerFromBlob } from "./model-viewer.js";
-import { uploadToCloud, downloadFromCloud, formatBytes } from "./cloud-files.js";
+import { uploadToCloud, downloadFromCloud, formatBytes, preloadGoogleIdentity } from "./cloud-files.js";
+
+preloadGoogleIdentity(); // deja el script de Google listo de antemano (ver cloud-files.js)
 
 // ---------- Firebase ----------
 const app = initializeApp(firebaseConfig);
