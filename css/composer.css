@@ -52,13 +52,15 @@
   gap: 12px;
   margin-bottom: 18px;
 }
-.tools-heading .modal-titles h3 {
+.tools-heading .modal-titles strong {
+  display: block;
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.2px;
   margin-bottom: 3px;
 }
-.tools-heading .modal-titles p {
+.tools-heading .modal-titles span {
+  display: block;
   font-size: 12.5px;
   color: var(--text-secondary);
 }
@@ -132,8 +134,8 @@
 @media (prefers-reduced-motion: reduce) { .tools-toggle span { transition: none; } }
 
 /* === Media button (unificado Videollamada + Fotos) === */
+.tools-grid { position: relative; }
 .media-wrapper {
-  position: relative;
   display: flex;
   width: 100%;
   height: 100%;
@@ -163,12 +165,10 @@
 /* Submenú Media flotante */
 .media-submenu {
   position: absolute;
-  top: calc(100% + 8px);
+  top: 94px;
   bottom: auto;
   left: 0;
-  width: max-content;
-  min-width: 200px;
-  max-width: min(290px, calc(100vw - 32px));
+  right: 0; /* todo el ancho del panel, para que ninguna opción quede cortada */
   padding: 6px;
   background: var(--glass-bg, #1a2830);
   border: 1px solid var(--glass-border-light, rgba(255, 255, 255, 0.15));
@@ -176,9 +176,9 @@
   backdrop-filter: var(--glass-blur, blur(14px));
   -webkit-backdrop-filter: var(--glass-blur, blur(14px));
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 2px 10px rgba(0, 0, 0, 0.4);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
   z-index: 1000;
   animation: media-submenu-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }

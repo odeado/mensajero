@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark; /* barras de desplazamiento y selectores oscuros en el PC */
   /* Base colors */
   --bg-color: #0b141a;
   --panel-bg: #111b21;
@@ -11,7 +12,7 @@
   --daughter-bubble: #202c33;
   --text-primary: #e9edef;
   --text-secondary: #8696a0;
-  --text-muted: #667781;
+  --text-muted: #8b9aa4;
   --online-color: #00a884;
   --offline-color: #8696a0;
 
@@ -166,6 +167,11 @@ body {
     max-height: 94vh;
     border-radius: 28px;
   }
+}
+
+/* En el teléfono la app llena la pantalla: sin esquinas ni borde de ventana */
+@media (max-width: 639px) {
+  .chat-app { border: none; border-radius: 0; }
 }
 
 /* Header */
@@ -332,6 +338,7 @@ body {
 }
 
 /* Messages Area */
+.messages-container { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.2) transparent; }
 .messages-container {
   flex: 1;
   overflow-y: auto;
@@ -506,6 +513,11 @@ body {
   transition: transform 0.2s;
   background-color: transparent;
 }
+
+/* Fotos y videos ocupan casi toda la burbuja, sin un marco grueso alrededor */
+.message-bubble:has(> .img-msg-container) { padding: 5px 5px 7px; }
+.message-bubble > .img-msg-container { margin: 0; }
+.message-bubble:has(> .img-msg-container) .msg-meta { margin-right: 7px; }
 
 /* Video Messages */
 .video-msg-container {

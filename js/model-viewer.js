@@ -209,6 +209,8 @@ async function buildViewer(title) {
 // Pausa y, si el archivo trae varias animaciones, un selector.
 function addAnimationControls(THREE, viewer, obj, animations) {
   viewer.mixer = new THREE.AnimationMixer(obj);
+  // Al animarse, el esqueleto puede salir de la caja inicial y Three dejaría de dibujarlo.
+  obj.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
   const play = (i) => {
     viewer.mixer.stopAllAction();
     viewer.action = viewer.mixer.clipAction(animations[i]);

@@ -29,6 +29,21 @@ async function load(canvas) {
   const root = gltf.scene;
   root.updateMatrixWorld(true); // sin esto, los modelos con esqueleto quedan mal encuadrados
   const box = new THREE.Box3().setFromObject(root);
+  let mixer = null;
+  if (gltf.animations.length) {
+    const clip = gltf.animations[0];
+    mixer = new THREE.AnimationMixer(root);
+    mixer.clipAction(clip).play();
+    // Encuadrar todo el recorrido de la animación, no solo la pose inicial.
+    for (const part of [0.25, 0.5, 0.75, 0.99]) {
+      mixer.setTime(clip.duration * part);
+      root.updateMatrixWorld(true);
+      root.traverse((o) => { if (o.isSkinnedMesh) o.computeBoundingBox(); });
+      box.expandByObject(root);
+    }
+    root.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
+    mixer.setTime(0);
+  }
   const size = box.getSize(new THREE.Vector3()).length() || 1;
   const holder = new THREE.Group();
   holder.position.copy(box.getCenter(new THREE.Vector3())).negate();
@@ -43,11 +58,6 @@ async function load(canvas) {
   camera.position.set(0, size * 0.35, size * 1.35);
   camera.lookAt(0, 0, 0);
 
-  let mixer = null;
-  if (gltf.animations.length) {
-    mixer = new THREE.AnimationMixer(root);
-    mixer.clipAction(gltf.animations[0]).play();
-  }
   const item = { scene, camera, spin, mixer, root };
   live.set(canvas, item);
   draw(renderer, canvas, item);

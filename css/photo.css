@@ -847,3 +847,7 @@
 .lightbox-counter.ui-hidden {
   opacity: 0;
 }
+
+/* Título destacado y descripción más suave en cada opción */
+.photo-option.modal-btn .photo-option-text strong { display: block; color: var(--text-primary); font-weight: 600; }
+.photo-option.modal-btn .photo-option-text small { color: var(--text-secondary); font-weight: 400; }
