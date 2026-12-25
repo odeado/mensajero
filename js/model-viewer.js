@@ -44,6 +44,7 @@ function closeModelViewer() {
   cancelAnimationFrame(current.raf);
   window.removeEventListener("resize", current.onResize);
   if (current.object) disposeObject(current.object);
+  current.mixer?.stopAllAction();
   current.controls.dispose();
   current.renderer.dispose();
   current.overlay.remove();
@@ -109,8 +110,12 @@ async function buildViewer(title) {
   window.addEventListener("resize", resize);
   resize();
 
+  let lastFrame = performance.now();
   function animate() {
     current.raf = requestAnimationFrame(animate);
+    const now = performance.now();
+    current.mixer?.update(Math.min((now - lastFrame) / 1000, 0.1));
+    lastFrame = now;
     controls.update();
     renderer.render(scene, camera);
   }
@@ -123,11 +128,16 @@ async function buildViewer(title) {
     overlay,
     scene,
     setHint(text) { overlay.querySelector(".model-viewer-hint").textContent = text; },
-    setObject(obj) {
+    setObject(obj, animations = []) {
+      if (current?.overlay !== overlay) { disposeObject(obj); return; } // se cerró mientras cargaba
       if (current.object) { scene.remove(current.object); disposeObject(current.object); }
       current.object = obj;
       scene.add(obj);
       fitCameraToObject(THREE, camera, controls, obj);
+      if (animations.length) {
+        current.mixer = new THREE.AnimationMixer(obj);
+        current.mixer.clipAction(animations[0]).play();
+      }
     }
   };
 }
@@ -164,6 +174,7 @@ function simplifyDeep(object, { SimplifyModifier, BufferGeometryUtils }, ratio) 
   const swapped = [];
   object.traverse((c) => {
     if (!c.isMesh || !c.geometry?.attributes?.position) return;
+    if (c.isSkinnedMesh || c.morphTargetInfluences) return; // simplificar rompería su animación
     // Muchos exportadores (incluido FBX) entregan "triangle soup": un vértice repetido
     // por cada esquina de triángulo. Soldamos primero los duplicados para saber cuántos
     // vértices distintos hay en realidad; si no, un % del total puede borrar casi toda la malla.
@@ -194,11 +205,11 @@ const EXPORT_TIERS = [
   { strip: true, simplifyRatio: 0.9 }
 ];
 
-async function exportObjectAsGLB(object) {
+async function exportObjectAsGLB(object, animations = []) {
   const three = await loadThree();
   const exporter = new three.GLTFExporter();
   const toGLB = () => new Promise((resolve, reject) => {
-    exporter.parse(object, resolve, reject, { binary: true });
+    exporter.parse(object, resolve, reject, { binary: true, animations });
   });
 
   let dataUrl = null;
@@ -226,18 +237,22 @@ async function exportObjectAsGLB(object) {
 export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}) {
   const viewer = await buildViewer(file.name);
   const isGLB = /\.glb$/i.test(file.name);
-  let obj;
+  let obj, original = null, animations = [];
   try {
     const buf = await file.arrayBuffer();
+    // Un GLB liviano se manda tal cual: conserva texturas y animaciones.
+    if (isGLB && buf.byteLength * 4 / 3 + 100 <= MODEL_LIMIT) original = arrayBufferToDataUrl(buf, "model/gltf-binary");
     if (isGLB) {
       const { GLTFLoader } = await loadThree();
       const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(buf, "", resolve, reject));
       obj = gltf.scene;
+      animations = gltf.animations;
     } else {
       const { FBXLoader } = await loadThree();
       obj = new FBXLoader().parse(buf, "");
+      animations = obj.animations;
     }
-    viewer.setObject(obj);
+    viewer.setObject(obj, animations);
   } catch (err) {
     console.error(err);
     viewer.setHint("No se pudo leer ese archivo. ¿Es un .fbx o .glb válido?");
@@ -279,7 +294,7 @@ export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}
       btn.disabled = true;
       btn.textContent = "Preparando…";
       try {
-        const { dataUrl, reduced } = await exportObjectAsGLB(obj);
+        const { dataUrl, reduced } = original ? { dataUrl: original, reduced: false } : await exportObjectAsGLB(obj, animations);
         await onSend(dataUrl, file.name, { reduced });
         btn.textContent = "Enviado ✅";
         if (reduced) viewer.setHint("Se redujo un poco la calidad para que pesara menos de 1MB.");
@@ -319,7 +334,7 @@ export async function openModelViewerFromDataUrl(dataUrl, name) {
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(bytes.buffer, "", resolve, reject));
-    viewer.setObject(gltf.scene);
+    viewer.setObject(gltf.scene, gltf.animations);
   } catch (err) {
     console.error(err);
     viewer.setHint("No se pudo abrir ese modelo.");
@@ -337,11 +352,12 @@ export async function openModelViewerFromBlob(blob, name) {
       const { GLTFLoader } = await loadThree();
       const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(buf, "", resolve, reject));
       obj = gltf.scene;
+      obj.animations = gltf.animations;
     } else {
       const { FBXLoader } = await loadThree();
       obj = new FBXLoader().parse(buf, "");
     }
-    viewer.setObject(obj);
+    viewer.setObject(obj, obj.animations);
   } catch (err) {
     console.error(err);
     viewer.setHint("No se pudo leer ese archivo.");

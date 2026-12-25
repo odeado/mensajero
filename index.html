@@ -30,7 +30,7 @@
   <link rel="stylesheet" href="css/themes.css?v=20261104">
   <link rel="stylesheet" href="css/video-calls.css?v=20261104">
   <link rel="stylesheet" href="css/pictionary-rounds.css?v=20261104">
-  <link rel="stylesheet" href="css/model-viewer.css?v=modelo3d-20261130">
+  <link rel="stylesheet" href="css/model-viewer.css?v=mini-previa-20261225">
   <!-- three.js (visor 3D): se descarga solo cuando se abre el visor, gracias al import map -->
   <script type="importmap">
   {
@@ -187,7 +187,7 @@
               <span class="media-submenu-icon">🧊</span>
               <span class="media-submenu-text">
                 <strong>Modelo 3D</strong>
-                <small>Abrir un archivo .fbx y girarlo</small>
+                <small>Abrir un .glb o .fbx y girarlo</small>
               </span>
             </button>
           </div>
@@ -283,7 +283,7 @@
 
       <p class="search-meta" id="search-meta" style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 12px;">Escribe para buscar en esta conversación.</p>
       <div class="search-results" id="search-results" style="max-height: 50vh; overflow-y: auto;"></div>
-      <button type="button" class="modal-btn ghost" id="search-more" style="display: none;">Buscar en mensajes más antiguos</button>
+      <button type="button" class="modal-btn ghost hidden" id="search-more">Buscar en mensajes más antiguos</button>
     </div>
   </div>
 
@@ -525,6 +525,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="js/app.js?v=nube-20261210"></script>
+  <script type="module" src="js/app.js?v=mini-previa-20261225"></script>
 </body>
 </html>

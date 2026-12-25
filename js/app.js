@@ -19,6 +19,7 @@ import { loadFailed, saveFailed, removeFailed } from "./send-store.js";
 import { createDictation } from "./dictation.js?v=frase-unica-20261030";
 import { initVideoCalls } from "./video-calls.js?v=20261104";
 import { openModelViewerFromFile, openModelViewerFromDataUrl, openModelViewerFromBlob } from "./model-viewer.js";
+import { createModelPreview } from "./model-preview.js";
 import { uploadToCloud, downloadFromCloud, formatBytes, preloadGoogleIdentity } from "./cloud-files.js";
 
 preloadGoogleIdentity(); // deja el script de Google listo de antemano (ver cloud-files.js)
@@ -1477,7 +1478,8 @@ modelInput.addEventListener("change", async (e) => {
   await openModelViewerFromFile(file, {
     onSend: async (dataUrl, name, { reduced } = {}) => {
       if (me?.uid !== target.uid) return;
-      await sendMessage({ type: "model", model: dataUrl, name }, target);
+      // Las reglas aceptan nombres de hasta 120 caracteres.
+      if (!await sendMessage({ type: "model", model: dataUrl, name: name.slice(0, 120) }, target)) throw new Error("no-enviado");
       toast(reduced ? "Modelo enviado (se redujo la calidad para que pesara menos) 🧊" : "Modelo enviado 🧊");
     },
     onSendLarge: async (modelFile) => {
@@ -2404,6 +2406,7 @@ function buildBubble(id, m, pending) {
     const icon = document.createElement("div");
     icon.className = "msncard-bubble-icon";
     icon.textContent = "🧊";
+    wrap.classList.add("with-preview");
     const info = document.createElement("div");
     info.className = "msncard-bubble-info";
     const strong = document.createElement("strong");
@@ -2411,8 +2414,11 @@ function buildBubble(id, m, pending) {
     const small = document.createElement("small");
     small.textContent = "Toca para ver y girar con el dedo";
     info.append(strong, small);
-    wrap.append(icon, info);
-    wrap.addEventListener("click", () => openModelViewerFromDataUrl(m.model, m.name));
+    wrap.append(createModelPreview(m.model), icon, info);
+    wrap.addEventListener("click", () => {
+      if (el._longPressed) return;
+      openModelViewerFromDataUrl(m.model, m.name).catch((err) => { console.error(err); toast("No se pudo abrir el visor 3D."); });
+    });
     el.appendChild(wrap);
   } else if (m.type === "file" && typeof m.key === "string") {
     el.classList.add("card-bubble");

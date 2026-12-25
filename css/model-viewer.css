@@ -68,3 +68,14 @@
 .model-viewer-actions .modal-btn {
   min-width: 180px;
 }
+
+/* Mini vista previa 3D dentro de la burbuja del chat */
+.msncard-bubble.with-preview { flex-wrap: wrap; padding: 8px 8px 12px; width: 236px; }
+.msncard-bubble.with-preview .msncard-bubble-info { flex: 1; min-width: 0; }
+.msncard-bubble.with-preview strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-preview {
+  width: 100%;
+  aspect-ratio: 440 / 300;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 35%, #3b4a63, #161c28);
+}
