@@ -62,20 +62,54 @@
 .model-viewer-actions {
   display: flex;
   justify-content: center;
-  padding: 0 16px 18px;
+  padding: 0 16px max(18px, env(safe-area-inset-bottom));
 }
 
 .model-viewer-actions .modal-btn {
   min-width: 180px;
 }
 
-/* Mini vista previa 3D dentro de la burbuja del chat */
-.msncard-bubble.with-preview { flex-wrap: wrap; padding: 8px 8px 12px; width: 236px; }
-.msncard-bubble.with-preview .msncard-bubble-info { flex: 1; min-width: 0; }
-.msncard-bubble.with-preview strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-preview {
-  width: 100%;
-  aspect-ratio: 440 / 300;
+/* Pausa y selector de animación */
+.model-viewer-anim { display: flex; justify-content: center; gap: 10px; padding: 0 16px 14px; }
+.model-viewer-anim button,
+.model-viewer-anim select {
+  min-height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 35%, #3b4a63, #161c28);
+  background: #202c33;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
 }
+.model-viewer-anim button { width: 44px; }
+.model-viewer-anim select { max-width: 220px; padding: 0 12px; color-scheme: dark; }
+
+/* Mini vistas previas dentro de las burbujas del chat */
+.msncard-bubble.with-preview { flex-direction: column; align-items: stretch; gap: 0; padding: 6px; width: min(248px, 68vw); }
+.msncard-bubble.with-preview .msncard-bubble-info { padding: 9px 8px 5px; }
+.msncard-bubble-info { min-width: 0; }
+.msncard-bubble-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msncard-bubble:focus-visible { outline: 2px solid var(--tool-accent, #64e3bc); outline-offset: 2px; }
+.model-preview, .cloud-thumb, .cloud-video, .card-preview { display: block; width: 100%; aspect-ratio: 440 / 300; border-radius: 11px; }
+.model-preview, .cloud-thumb { background: radial-gradient(circle at 50% 35%, #3b4a63, #161c28); }
+.model-preview { opacity: 0.5; transition: opacity 0.3s ease; }
+.model-preview.ready { opacity: 1; }
+.cloud-thumb { object-fit: cover; }
+.cloud-video { background: #000; object-fit: contain; }
+
+/* Modelos y archivos usan los colores del chat; el rosado queda para las tarjetas */
+.msncard-bubble.media-card { background: linear-gradient(135deg, #2a3a43, #1f2c33); border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.sent .msncard-bubble.media-card { background: linear-gradient(135deg, #006d5a, #005c4b); }
+.msncard-bubble.media-card:hover { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); }
+.media-card .msncard-bubble-info strong { color: var(--text-primary); }
+.media-card .msncard-bubble-info small { color: rgba(233, 237, 239, 0.72); }
+.media-card .msncard-bubble-icon { animation: none; }
+
+.card-preview { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 35%, #5b2a63, #1a0a24); }
+.card-preview video { width: 100%; height: 100%; object-fit: contain; }
+.card-preview.split { align-items: flex-start; background: #000; }
+.card-preview.split video { width: auto; height: 200%; flex-shrink: 0; }
+.card-preview-scene { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; padding: 8px; animation-duration: 0.7s; animation-fill-mode: both; }
+.card-preview-scene img { max-width: 90px; max-height: 84px; object-fit: contain; }
+.card-preview-scene span { color: #fff; font-weight: 700; line-height: 1.2; text-align: center; white-space: pre-line; }

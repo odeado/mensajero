@@ -3,21 +3,34 @@
 // (import dinámico), para no pesar la carga inicial del chat.
 const MODEL_LIMIT = 850_000; // igual criterio que fotos/audio/video: mensajes livianos en Firestore
 
-let three = null; // { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter, SimplifyModifier }
-
+// Lo básico para mirar un GLB; el lector de FBX y el exportador se bajan solo si hacen falta.
 async function loadThree() {
-  if (three) return three;
-  const [THREE, { OrbitControls }, { FBXLoader }, { GLTFLoader }, { GLTFExporter }, { SimplifyModifier }, BufferGeometryUtils] = await Promise.all([
+  const [THREE, { OrbitControls }, { GLTFLoader }] = await Promise.all([
     import("three"),
     import("three/addons/controls/OrbitControls.js"),
-    import("three/addons/loaders/FBXLoader.js"),
-    import("three/addons/loaders/GLTFLoader.js"),
+    import("three/addons/loaders/GLTFLoader.js")
+  ]);
+  return { THREE, OrbitControls, GLTFLoader };
+}
+
+async function loadExporter() {
+  const [{ GLTFExporter }, { SimplifyModifier }, BufferGeometryUtils] = await Promise.all([
     import("three/addons/exporters/GLTFExporter.js"),
     import("three/addons/modifiers/SimplifyModifier.js"),
     import("three/addons/utils/BufferGeometryUtils.js")
   ]);
-  three = { THREE, OrbitControls, FBXLoader, GLTFLoader, GLTFExporter, SimplifyModifier, BufferGeometryUtils };
-  return three;
+  return { GLTFExporter, SimplifyModifier, BufferGeometryUtils };
+}
+
+async function parseModel(buf, isGLB) {
+  if (isGLB) {
+    const { GLTFLoader } = await loadThree();
+    const gltf = await new GLTFLoader().parseAsync(buf, "");
+    return { obj: gltf.scene, animations: gltf.animations };
+  }
+  const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
+  const obj = new FBXLoader().parse(buf, "");
+  return { obj, animations: obj.animations || [] };
 }
 
 let current = null; // visor abierto actualmente (solo uno a la vez)
@@ -41,17 +54,27 @@ function disposeObject(obj) {
 
 function closeModelViewer() {
   if (!current) return;
-  cancelAnimationFrame(current.raf);
-  window.removeEventListener("resize", current.onResize);
-  if (current.object) disposeObject(current.object);
-  current.mixer?.stopAllAction();
-  current.controls.dispose();
-  current.renderer.dispose();
-  current.overlay.remove();
+  const v = current;
   current = null;
+  document.removeEventListener("keydown", onViewerKey, true);
+  v.overlay.remove();
+  if (!v.renderer) return; // se cerró antes de terminar de cargar
+  cancelAnimationFrame(v.raf);
+  window.removeEventListener("resize", v.onResize);
+  v.mixer?.stopAllAction();
+  if (v.object) disposeObject(v.object);
+  v.controls.dispose();
+  v.renderer.dispose();
+}
+
+function onViewerKey(e) {
+  if (e.key !== "Escape") return;
+  e.stopPropagation();
+  closeModelViewer();
 }
 
 function fitCameraToObject(THREE, camera, controls, object) {
+  object.updateMatrixWorld(true); // sin esto, los modelos con esqueleto quedan mal encuadrados
   const box = new THREE.Box3().setFromObject(object);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
@@ -67,8 +90,7 @@ function fitCameraToObject(THREE, camera, controls, object) {
 }
 
 async function buildViewer(title) {
-  const { THREE, OrbitControls } = await loadThree();
-
+  closeModelViewer(); // solo uno a la vez, aunque se toque dos veces
   const overlay = document.createElement("div");
   overlay.className = "model-viewer-overlay";
   overlay.innerHTML =
@@ -84,6 +106,22 @@ async function buildViewer(title) {
 
   const stage = overlay.querySelector(".model-viewer-stage");
   overlay.querySelector(".model-viewer-close").addEventListener("click", closeModelViewer);
+  document.addEventListener("keydown", onViewerKey, true);
+  current = { overlay };
+  const hint = overlay.querySelector(".model-viewer-hint");
+  const usage = hint.textContent;
+  hint.textContent = "Cargando modelo…";
+
+  let deps;
+  try {
+    deps = await loadThree();
+  } catch (err) {
+    console.error(err);
+    hint.textContent = "No se pudo cargar el visor 3D. Revisa tu conexión e inténtalo otra vez.";
+    return null;
+  }
+  if (current?.overlay !== overlay) return null;
+  const { THREE, OrbitControls } = deps;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -91,8 +129,8 @@ async function buildViewer(title) {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3a3a, 1.15));
-  const dir = new THREE.DirectionalLight(0xffffff, 0.9);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 1.8));
+  const dir = new THREE.DirectionalLight(0xffffff, 1.6);
   dir.position.set(3, 5, 4);
   scene.add(dir);
 
@@ -120,13 +158,41 @@ async function buildViewer(title) {
     renderer.render(scene, camera);
   }
 
-  current = { overlay, renderer, scene, camera, controls, object: null, onResize: resize, raf: 0 };
+  current = { overlay, renderer, scene, camera, controls, object: null, mixer: null, onResize: resize, raf: 0 };
+  const self = current;
   animate();
 
   return {
     THREE,
     overlay,
     scene,
+    // Pose original para exportar; devuelve cómo seguir con la animación.
+    rest() {
+      const { mixer, action } = self;
+      mixer?.stopAllAction();
+      return () => { action?.play(); };
+    },
+    // Miniatura del modelo con las proporciones de la burbuja del chat.
+    snapshot() {
+      if (current !== self || !self.object) return null;
+      const aspect = camera.aspect;
+      const position = camera.position.clone();
+      camera.position.multiplyScalar(0.6); // más cerca: en la burbuja se ve chico
+      const size = renderer.getSize(new THREE.Vector2());
+      renderer.setPixelRatio(1);
+      renderer.setSize(440, 300, false);
+      camera.aspect = 440 / 300;
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      const url = renderer.domElement.toDataURL("image/webp", 0.8);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(size.x, size.y);
+      camera.position.copy(position);
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      return url;
+    },
     setHint(text) { overlay.querySelector(".model-viewer-hint").textContent = text; },
     setObject(obj, animations = []) {
       if (current?.overlay !== overlay) { disposeObject(obj); return; } // se cerró mientras cargaba
@@ -134,12 +200,43 @@ async function buildViewer(title) {
       current.object = obj;
       scene.add(obj);
       fitCameraToObject(THREE, camera, controls, obj);
-      if (animations.length) {
-        current.mixer = new THREE.AnimationMixer(obj);
-        current.mixer.clipAction(animations[0]).play();
-      }
+      hint.textContent = usage;
+      if (animations.length) addAnimationControls(THREE, self, obj, animations);
     }
   };
+}
+
+// Pausa y, si el archivo trae varias animaciones, un selector.
+function addAnimationControls(THREE, viewer, obj, animations) {
+  viewer.mixer = new THREE.AnimationMixer(obj);
+  const play = (i) => {
+    viewer.mixer.stopAllAction();
+    viewer.action = viewer.mixer.clipAction(animations[i]);
+    viewer.action.paused = false;
+    viewer.action.play();
+  };
+  play(0);
+
+  const bar = document.createElement("div");
+  bar.className = "model-viewer-anim";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  const label = () => {
+    const paused = viewer.action.paused;
+    toggle.innerHTML = `<i class="fa-solid ${paused ? "fa-play" : "fa-pause"}"></i>`;
+    toggle.setAttribute("aria-label", paused ? "Reproducir animación" : "Pausar animación");
+  };
+  toggle.addEventListener("click", () => { viewer.action.paused = !viewer.action.paused; label(); });
+  label();
+  bar.append(toggle);
+  if (animations.length > 1) {
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Elegir animación");
+    animations.forEach((clip, i) => select.add(new Option(clip.name || `Animación ${i + 1}`, i)));
+    select.addEventListener("change", () => { play(Number(select.value)); label(); });
+    bar.append(select);
+  }
+  viewer.overlay.querySelector(".model-viewer-actions").before(bar);
 }
 
 function stripTexturesDeep(object) {
@@ -199,6 +296,8 @@ function simplifyDeep(object, { SimplifyModifier, BufferGeometryUtils }, ratio) 
 // en el límite de Firestore. Devuelve { dataUrl, reduced } (reduced = si tuvo que bajar calidad).
 const EXPORT_TIERS = [
   { strip: false, simplifyRatio: 0 },
+  { strip: false, simplifyRatio: 0, maxTextureSize: 512 },
+  { strip: false, simplifyRatio: 0, maxTextureSize: 256 },
   { strip: true, simplifyRatio: 0 },
   { strip: true, simplifyRatio: 0.5 },
   { strip: true, simplifyRatio: 0.75 },
@@ -206,10 +305,10 @@ const EXPORT_TIERS = [
 ];
 
 async function exportObjectAsGLB(object, animations = []) {
-  const three = await loadThree();
+  const three = await loadExporter();
   const exporter = new three.GLTFExporter();
-  const toGLB = () => new Promise((resolve, reject) => {
-    exporter.parse(object, resolve, reject, { binary: true, animations });
+  const toGLB = (maxTextureSize = Infinity) => new Promise((resolve, reject) => {
+    exporter.parse(object, resolve, reject, { binary: true, animations, maxTextureSize });
   });
 
   let dataUrl = null;
@@ -218,7 +317,7 @@ async function exportObjectAsGLB(object, animations = []) {
     const restoreTex = tier.strip ? stripTexturesDeep(object) : () => {};
     const restoreGeo = tier.simplifyRatio > 0 ? simplifyDeep(object, three, tier.simplifyRatio) : () => {};
     try {
-      const buf = await toGLB();
+      const buf = await toGLB(tier.maxTextureSize);
       dataUrl = arrayBufferToDataUrl(buf, "model/gltf-binary");
     } finally {
       restoreGeo();
@@ -236,22 +335,14 @@ async function exportObjectAsGLB(object, animations = []) {
 // calidad.
 export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}) {
   const viewer = await buildViewer(file.name);
+  if (!viewer) return;
   const isGLB = /\.glb$/i.test(file.name);
   let obj, original = null, animations = [];
   try {
     const buf = await file.arrayBuffer();
     // Un GLB liviano se manda tal cual: conserva texturas y animaciones.
     if (isGLB && buf.byteLength * 4 / 3 + 100 <= MODEL_LIMIT) original = arrayBufferToDataUrl(buf, "model/gltf-binary");
-    if (isGLB) {
-      const { GLTFLoader } = await loadThree();
-      const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(buf, "", resolve, reject));
-      obj = gltf.scene;
-      animations = gltf.animations;
-    } else {
-      const { FBXLoader } = await loadThree();
-      obj = new FBXLoader().parse(buf, "");
-      animations = obj.animations;
-    }
+    ({ obj, animations } = await parseModel(buf, isGLB));
     viewer.setObject(obj, animations);
   } catch (err) {
     console.error(err);
@@ -271,11 +362,17 @@ export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}
     // comprimir el modelo primero), el navegador lo bloquea. Por eso, si hace
     // falta subir a la nube, no se hace automático: se cambia el botón para
     // pedir un segundo clic explícito, y ESE clic es el que abre el popup.
+    // El mensaje rechazado ya quedó en el chat con su botón Reintentar.
+    function notSent() {
+      btn.textContent = "No enviado";
+      viewer.setHint("No se pudo enviar. Cierra el visor y toca Reintentar en el chat.");
+    }
+
     async function handleUploadClick() {
       btn.disabled = true;
       btn.textContent = "Subiendo a la nube…";
       try {
-        await onSendLarge(file);
+        if (await onSendLarge(file, viewer.snapshot()) === false) return notSent();
         btn.textContent = "Enviado ✅";
         viewer.setHint("Se subió completo a la nube ☁️ (sin perder calidad).");
       } catch (err2) {
@@ -294,8 +391,13 @@ export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}
       btn.disabled = true;
       btn.textContent = "Preparando…";
       try {
-        const { dataUrl, reduced } = original ? { dataUrl: original, reduced: false } : await exportObjectAsGLB(obj, animations);
-        await onSend(dataUrl, file.name, { reduced });
+        let result = { dataUrl: original, reduced: false };
+        if (!original) {
+          const resume = viewer.rest();
+          try { result = await exportObjectAsGLB(obj, animations); } finally { resume(); }
+        }
+        const { dataUrl, reduced } = result;
+        if (await onSend(dataUrl, file.name, { reduced }) === false) return notSent();
         btn.textContent = "Enviado ✅";
         if (reduced) viewer.setHint("Se redujo un poco la calidad para que pesara menos de 1MB.");
         return;
@@ -324,42 +426,27 @@ export async function openModelViewerFromFile(file, { onSend, onSendLarge } = {}
   }
 }
 
-// Abre un modelo ya recibido por el chat (guardado como GLB en base64).
-export async function openModelViewerFromDataUrl(dataUrl, name) {
+async function openReceived(name, isGLB, getBuffer) {
   const viewer = await buildViewer(name || "Modelo 3D");
+  if (!viewer) return null;
   try {
-    const { GLTFLoader } = await loadThree();
-    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(bytes.buffer, "", resolve, reject));
-    viewer.setObject(gltf.scene, gltf.animations);
+    const { obj, animations } = await parseModel(await getBuffer(), isGLB);
+    viewer.setObject(obj, animations);
+    return viewer.snapshot();
   } catch (err) {
     console.error(err);
     viewer.setHint("No se pudo abrir ese modelo.");
+    return null;
   }
 }
 
-// Abre un .FBX o .GLB original que se bajó de la nube (llega como Blob, no como File).
-export async function openModelViewerFromBlob(blob, name) {
-  const viewer = await buildViewer(name || "Modelo 3D");
-  const isGLB = /\.glb$/i.test(name || "");
-  try {
-    const buf = await blob.arrayBuffer();
-    let obj;
-    if (isGLB) {
-      const { GLTFLoader } = await loadThree();
-      const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(buf, "", resolve, reject));
-      obj = gltf.scene;
-      obj.animations = gltf.animations;
-    } else {
-      const { FBXLoader } = await loadThree();
-      obj = new FBXLoader().parse(buf, "");
-    }
-    viewer.setObject(obj, obj.animations);
-  } catch (err) {
-    console.error(err);
-    viewer.setHint("No se pudo leer ese archivo.");
-  }
+// Abre un modelo ya recibido por el chat (guardado como GLB en base64).
+export function openModelViewerFromDataUrl(dataUrl, name) {
+  return openReceived(name, true, () =>
+    Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0)).buffer);
+}
+
+// Abre un .FBX o .GLB original que se bajó de la nube. Devuelve su miniatura.
+export function openModelViewerFromBlob(blob, name) {
+  return openReceived(name, /\.glb$/i.test(name || ""), () => blob.arrayBuffer());
 }

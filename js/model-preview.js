@@ -1,6 +1,8 @@
 // Mini vistas previas 3D dentro del chat: un solo renderer WebGL para todas las
 // burbujas; solo trabaja mientras la burbuja está visible en pantalla.
 const W = 440, H = 300;
+import { whenVisible, reducedMotion } from "./visible.js";
+
 let depsPromise = null;
 function deps() {
   depsPromise ||= Promise.all([import("three"), import("three/addons/loaders/GLTFLoader.js")])
@@ -17,8 +19,6 @@ const live = new Map(); // canvas -> { scene, camera, spin, mixer, root }
 const visible = new Set();
 const sources = new WeakMap(); // canvas -> GLB en base64
 let raf = 0, last = 0;
-const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 async function load(canvas) {
   const { THREE, GLTFLoader, renderer } = await deps();
   const dataUrl = sources.get(canvas);
@@ -27,6 +27,7 @@ async function load(canvas) {
   if (!visible.has(canvas) || live.has(canvas)) return release(gltf.scene);
 
   const root = gltf.scene;
+  root.updateMatrixWorld(true); // sin esto, los modelos con esqueleto quedan mal encuadrados
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3()).length() || 1;
   const holder = new THREE.Group();
@@ -51,7 +52,7 @@ async function load(canvas) {
   live.set(canvas, item);
   draw(renderer, canvas, item);
   canvas.classList.add("ready");
-  if (!still() && !raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
+  if (!reducedMotion() && !raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
 }
 
 function draw(renderer, canvas, item) {
@@ -94,25 +95,22 @@ function drop(canvas) {
   if (item) { live.delete(canvas); release(item.root); }
 }
 
-const observer = new IntersectionObserver((entries) => {
-  for (const { target, isIntersecting } of entries) {
-    if (isIntersecting) {
-      visible.add(target);
-      if (!live.has(target)) load(target).catch((err) => console.warn("Sin vista previa 3D", err));
-    } else {
-      visible.delete(target);
-      drop(target); // queda dibujado el último cuadro
-    }
-  }
-});
-
-export function createModelPreview(dataUrl) {
+export function createModelPreview(dataUrl, onFail) {
   const canvas = document.createElement("canvas");
   canvas.className = "model-preview";
   canvas.width = W;
   canvas.height = H;
   canvas.setAttribute("aria-hidden", "true");
   sources.set(canvas, dataUrl);
-  observer.observe(canvas);
+  whenVisible(canvas, () => {
+    visible.add(canvas);
+    if (!live.has(canvas)) load(canvas).catch((err) => {
+      console.warn("Sin vista previa 3D", err);
+      if (!canvas.classList.contains("ready")) onFail?.(canvas);
+    });
+  }, () => {
+    visible.delete(canvas);
+    drop(canvas); // queda dibujado el último cuadro
+  });
   return canvas;
 }

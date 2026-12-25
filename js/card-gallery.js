@@ -628,8 +628,9 @@ export function openCardGallery({ onSend }) {
       if (sendCardBtn && sendCardBtn.contains(e.target)) return;
       closeCardGallery();
     }
+    if (!galleryEl) document.removeEventListener("click", onOutsideClick);
   };
-  setTimeout(() => document.addEventListener("click", onOutsideClick, { once: true }), 50);
+  setTimeout(() => document.addEventListener("click", onOutsideClick), 50);
 
   // Seleccionar plantilla
   panel.querySelectorAll(".cgp-card").forEach(btn => {

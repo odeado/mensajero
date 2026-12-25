@@ -23,6 +23,9 @@ const PRECACHE_ASSETS = [
   "./js/notify.js",
   "./js/model-viewer.js",
   "./js/model-preview.js",
+  "./js/card-preview.js",
+  "./js/thumb-cache.js",
+  "./js/visible.js",
   "./js/cloud-files.js"
 ];
 

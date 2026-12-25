@@ -44,7 +44,7 @@ export function playMsnCard(cardData, isAuto = false) {
     playerVideo.onended = () => {
       overlay.style.transition = "opacity 0.6s ease";
       overlay.style.opacity = "0";
-      setTimeout(() => closeMsnCard(), 650);
+      setTimeout(() => { if (overlay.isConnected) closeMsnCard(); }, 650);
     };
     vidWrap.append(playerVideo);
     overlay.append(vidWrap);
@@ -101,11 +101,12 @@ export function playMsnCard(cardData, isAuto = false) {
   }
 
   function showScene(idx) {
+    if (!overlay.isConnected) return; // se cerró: no seguir ni cerrar la tarjeta siguiente
     if (idx >= escenas.length) {
       // Fin: fade out y cerrar automáticamente
       overlay.style.transition = "opacity 0.6s ease";
       overlay.style.opacity = "0";
-      setTimeout(() => closeMsnCard(), 650);
+      setTimeout(() => { if (overlay.isConnected) closeMsnCard(); }, 650);
       return;
     }
 
@@ -124,6 +125,7 @@ export function playMsnCard(cardData, isAuto = false) {
   }
 
   function buildScene(esc, idx) {
+    if (!overlay.isConnected) return;
     contentBox.innerHTML = "";
 
     const sceneEl = document.createElement("div");
@@ -266,7 +268,7 @@ function playTransparentCard(overlay, closeBtn, cardData) {
   video.onended = () => {
     overlay.style.transition = 'opacity 0.6s ease';
     overlay.style.opacity = '0';
-    setTimeout(() => closeMsnCard(), 650);
+    setTimeout(() => { if (overlay.isConnected) closeMsnCard(); }, 650);
   };
 
   const scratch = document.createElement('canvas');

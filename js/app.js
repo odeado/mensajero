@@ -20,6 +20,8 @@ import { createDictation } from "./dictation.js?v=frase-unica-20261030";
 import { initVideoCalls } from "./video-calls.js?v=20261104";
 import { openModelViewerFromFile, openModelViewerFromDataUrl, openModelViewerFromBlob } from "./model-viewer.js";
 import { createModelPreview } from "./model-preview.js";
+import { createCardPreview } from "./card-preview.js";
+import { getThumb, saveThumb, makeThumb } from "./thumb-cache.js";
 import { uploadToCloud, downloadFromCloud, formatBytes, preloadGoogleIdentity } from "./cloud-files.js";
 
 preloadGoogleIdentity(); // deja el script de Google listo de antemano (ver cloud-files.js)
@@ -1248,6 +1250,8 @@ document.addEventListener("keydown", (e) => {
   else if (!searchModal.classList.contains("hidden")) closeSearch();
   else if (!albumModal.classList.contains("hidden")) albumModal.classList.add("hidden");
   else if (!photoModal.classList.contains("hidden")) hidePhotoMenu();
+  else if (!videoSourceModal.classList.contains("hidden")) hideVideoMenu();
+  else if (!chatPickerModal.classList.contains("hidden")) chatPickerModal.classList.add("hidden");
 });
 
 // Al minimizar la app apagamos la cámara; al volver, la encendemos de nuevo.
@@ -1261,6 +1265,7 @@ document.addEventListener("visibilitychange", () => {
 
 // --- Envío de la foto (comprimida a base64) ---
 const MAX_LIVE_SLIDES = 4;
+const MAX_GIF_BYTES = 540_000; // en base64 queda bajo los 750.000 que aceptan las reglas
 
 async function sendPhotoFiles(files, target = captureDestination(me, currentChatId)) {
   if (!me) return;
@@ -1285,6 +1290,13 @@ async function sendPhotoFiles(files, target = captureDestination(me, currentChat
         const f = list[i];
         try {
           // En la foto viva el marco se dibuja en pantalla, no dentro de la imagen.
+          // Un GIF pasado por canvas pierde la animación: si es liviano, va tal cual.
+          const isGif = f.type === "image/gif";
+          if (isGif && f.size <= MAX_GIF_BYTES) {
+            await sendMessage({ type: "image", image: await blobToDataURL(f) }, target);
+            continue;
+          }
+          if (isGif) toast("Ese GIF pesa mucho: se envía como foto, sin movimiento.");
           const image = await compressImage(f, { postal: live ? false : postal });
           if (live) await sendMessage({ type: "image", image, motion: effect, frame: postal }, target);
           else await sendMessage({ type: "image", image }, target);
@@ -1293,6 +1305,8 @@ async function sendPhotoFiles(files, target = captureDestination(me, currentChat
           // Ni comprimiéndola entra en un mensaje: se sube completa a la nube.
           toast("Esa foto pesa mucho; subiéndola completa a la nube…");
           const { key, size } = await uploadToCloud(f, f.name);
+          const full = await loadImage(f);
+          saveThumb(key, makeThumb(full, full.naturalWidth, full.naturalHeight));
           await sendMessage({ type: "file", key, size, kind: "photo", name: f.name, mime: f.type || "image/jpeg" }, target);
         }
         if (i < list.length - 1) await new Promise((r) => setTimeout(r, 250));
@@ -1477,17 +1491,18 @@ modelInput.addEventListener("change", async (e) => {
 
   await openModelViewerFromFile(file, {
     onSend: async (dataUrl, name, { reduced } = {}) => {
-      if (me?.uid !== target.uid) return;
+      if (me?.uid !== target.uid) return false;
       // Las reglas aceptan nombres de hasta 120 caracteres.
-      if (!await sendMessage({ type: "model", model: dataUrl, name: name.slice(0, 120) }, target)) throw new Error("no-enviado");
+      if (!await sendMessage({ type: "model", model: dataUrl, name: name.slice(0, 120) }, target)) return false;
       toast(reduced ? "Modelo enviado (se redujo la calidad para que pesara menos) 🧊" : "Modelo enviado 🧊");
     },
-    onSendLarge: async (modelFile) => {
-      if (me?.uid !== target.uid) return;
+    onSendLarge: async (modelFile, thumb) => {
+      if (me?.uid !== target.uid) return false;
       // Ni simplificándolo entra en el chat: se sube el archivo original a la nube, sin perder calidad.
       const { key, size } = await uploadToCloud(modelFile, modelFile.name);
       const mime = /\.glb$/i.test(modelFile.name) ? "model/gltf-binary" : "model/fbx";
-      await sendMessage({ type: "file", key, size, kind: "model", name: modelFile.name, mime }, target);
+      saveThumb(key, thumb);
+      return sendMessage({ type: "file", key, size, kind: "model", name: modelFile.name.slice(0, 200), mime }, target);
     }
   });
 });
@@ -2366,6 +2381,113 @@ function buildLivePhoto(m, list, bubble) {
 }
 
 // ---------- Burbujas (sin innerHTML con datos del usuario) ----------
+// Tarjeta con espacio para una mini vista previa arriba y título abajo.
+function buildPreviewCard(el, emoji, title, detail, onOpen) {
+  el.classList.add("card-bubble");
+  const card = document.createElement("div");
+  card.className = "msncard-bubble with-preview";
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  const info = document.createElement("div");
+  info.className = "msncard-bubble-info";
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  const small = document.createElement("small");
+  small.textContent = detail;
+  info.append(strong, small);
+  card.append(info);
+  card.addEventListener("click", () => { if (!el._longPressed) onOpen(); });
+  card.addEventListener("keydown", (e) => {
+    if (e.target !== card || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    onOpen();
+  });
+  el.appendChild(card);
+  const showIcon = () => {
+    const icon = document.createElement("div");
+    icon.className = "msncard-bubble-icon";
+    icon.textContent = emoji;
+    info.before(icon);
+    card.classList.remove("with-preview");
+    return icon;
+  };
+  return { card, small, showIcon };
+}
+
+// Archivo pesado guardado en la nube: muestra su miniatura si este equipo ya lo abrió.
+function buildCloudCard(el, m) {
+  let busy = false;
+  const detail = `☁️ ${formatBytes(m.size)} · toca para ${m.kind === "photo" ? "verla" : "verlo"}`;
+  const { card, small, showIcon } = buildPreviewCard(el, fileKindEmoji(m.kind), m.name || "Archivo", detail, open);
+  card.classList.add("media-card");
+  let icon = showIcon();
+
+  function showThumb(src) {
+    if (!src) return;
+    const old = card.querySelector(".cloud-thumb");
+    if (old) { old.src = src; return; }
+    const img = document.createElement("img");
+    img.className = "cloud-thumb";
+    img.src = src;
+    img.alt = "";
+    card.prepend(img);
+    icon?.remove();
+    icon = null;
+    card.classList.add("with-preview");
+  }
+  showThumb(getThumb(m.key));
+
+  async function open() {
+    if (busy) return;
+    busy = true;
+    small.textContent = "Descargando…";
+    try {
+      const blob = await downloadFromCloud(m.key);
+      let thumb = null;
+      if (m.kind === "model") {
+        thumb = await openModelViewerFromBlob(blob, m.name);
+      } else if (m.kind === "photo") {
+        const src = await blobToDataURL(new Blob([blob], { type: m.mime || blob.type || "image/jpeg" }));
+        const img = await loadImage(blob);
+        thumb = makeThumb(img, img.naturalWidth, img.naturalHeight);
+        openLightbox(m, src);
+      } else {
+        thumb = await playCloudVideo(card, blob);
+      }
+      if (thumb) {
+        saveThumb(m.key, thumb);
+        if (m.kind !== "video") showThumb(thumb);
+      }
+    } catch (err) {
+      console.error(err);
+      toast("No se pudo bajar ese archivo de la nube.");
+    } finally {
+      small.textContent = detail;
+      busy = false;
+    }
+  }
+}
+
+// El video bajado se reproduce en la misma burbuja: abrir otra ventana después
+// de la descarga suele quedar bloqueado por el navegador.
+function playCloudVideo(card, blob) {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    video.className = "cloud-video";
+    video.controls = video.playsInline = true;
+    video.addEventListener("click", (e) => e.stopPropagation());
+    video.addEventListener("loadeddata", () => {
+      card.querySelectorAll(".cloud-thumb, .cloud-video, .msncard-bubble-icon").forEach((n) => n.remove());
+      card.classList.add("with-preview");
+      card.prepend(video);
+      video.play().catch(() => {});
+      resolve(makeThumb(video, video.videoWidth, video.videoHeight));
+    }, { once: true });
+    video.addEventListener("error", () => reject(new Error("video-no-compatible")), { once: true });
+    video.src = URL.createObjectURL(blob);
+  });
+}
+
 function buildBubble(id, m, pending) {
   const isMine = m.senderUid === me.uid;
   const el = document.createElement("div");
@@ -2397,84 +2519,20 @@ function buildBubble(id, m, pending) {
     vid.controls = true;
     vid.playsInline = true;
     vid.preload = "metadata";
+    vid.addEventListener("loadedmetadata", () => { if (isNearBottom(400)) scrollToBottom(); });
     wrap.appendChild(vid);
     el.appendChild(wrap);
   } else if (m.type === "model" && typeof m.model === "string" && m.model.startsWith("data:model/")) {
-    el.classList.add("card-bubble");
-    const wrap = document.createElement("div");
-    wrap.className = "msncard-bubble";
-    const icon = document.createElement("div");
-    icon.className = "msncard-bubble-icon";
-    icon.textContent = "🧊";
-    wrap.classList.add("with-preview");
-    const info = document.createElement("div");
-    info.className = "msncard-bubble-info";
-    const strong = document.createElement("strong");
-    strong.textContent = m.name || "Modelo 3D";
-    const small = document.createElement("small");
-    small.textContent = "Toca para ver y girar con el dedo";
-    info.append(strong, small);
-    wrap.append(createModelPreview(m.model), icon, info);
-    wrap.addEventListener("click", () => {
-      if (el._longPressed) return;
-      openModelViewerFromDataUrl(m.model, m.name).catch((err) => { console.error(err); toast("No se pudo abrir el visor 3D."); });
-    });
-    el.appendChild(wrap);
+    const { card, showIcon } = buildPreviewCard(el, "🧊", m.name || "Modelo 3D", "Toca para girarlo", () => openModelViewerFromDataUrl(m.model, m.name));
+    card.classList.add("media-card");
+    card.prepend(createModelPreview(m.model, (canvas) => { canvas.remove(); showIcon(); }));
   } else if (m.type === "file" && typeof m.key === "string") {
-    el.classList.add("card-bubble");
-    const wrap = document.createElement("div");
-    wrap.className = "msncard-bubble";
-    const icon = document.createElement("div");
-    icon.className = "msncard-bubble-icon";
-    icon.textContent = fileKindEmoji(m.kind);
-    const info = document.createElement("div");
-    info.className = "msncard-bubble-info";
-    const strong = document.createElement("strong");
-    strong.textContent = m.name || "Archivo";
-    const small = document.createElement("small");
-    small.textContent = `Pesaba mucho para el chat · ${formatBytes(m.size)} · toca para ${m.kind === "model" ? "ver" : "abrir"}`;
-    info.append(strong, small);
-    wrap.append(icon, info);
-    wrap.addEventListener("click", async () => {
-      if (wrap.dataset.busy) return;
-      wrap.dataset.busy = "1";
-      const prevText = small.textContent;
-      small.textContent = "Descargando…";
-      try {
-        const blob = await downloadFromCloud(m.key);
-        if (m.kind === "model") {
-          await openModelViewerFromBlob(blob, m.name);
-        } else {
-          const url = URL.createObjectURL(blob);
-          window.open(url, "_blank");
-          setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        }
-      } catch (err) {
-        console.error(err);
-        toast("No se pudo bajar ese archivo de la nube.");
-      } finally {
-        small.textContent = prevText;
-        delete wrap.dataset.busy;
-      }
-    });
-    el.appendChild(wrap);
+    buildCloudCard(el, m);
   } else if (m.type === "msncard" && m.card) {
-    el.classList.add("card-bubble");
-    const wrap = document.createElement("div");
-    wrap.className = "msncard-bubble";
-    const icon = document.createElement("div");
-    icon.className = "msncard-bubble-icon";
-    icon.textContent = "🎁";
-    const info = document.createElement("div");
-    info.className = "msncard-bubble-info";
-    const strong = document.createElement("strong");
-    strong.textContent = m.card.titulo || "Tarjeta interactiva";
-    const small = document.createElement("small");
-    small.textContent = "Toca para ver presentación";
-    info.append(strong, small);
-    wrap.append(icon, info);
-    wrap.addEventListener("click", () => playMsnCard(m.card));
-    el.appendChild(wrap);
+    const { card, showIcon } = buildPreviewCard(el, "🎁", m.card.titulo || "Tarjeta interactiva", "Toca para ver presentación", () => playMsnCard(m.card));
+    const preview = createCardPreview(m.card);
+    if (preview) card.prepend(preview);
+    else showIcon();
   } else if (m.type === "textart" && m.text) {
     el.classList.add("textart-bubble");
     el.appendChild(textartNode(String(m.text), m.style));
@@ -3353,7 +3411,7 @@ async function downloadCurrentPhoto() {
   const src = (lightboxList && lightboxList[lightboxIndex]) || lightboxDownload?.dataset?.src || lightboxDownload?.href;
   if (!src) return;
 
-  const ext = src.includes("image/png") ? "png" : (src.includes("image/webp") ? "webp" : "jpg");
+  const ext = src.slice(0, 40).match(/^data:image\/(png|webp|gif)/)?.[1] || "jpg";
   const filename = "foto_" + Date.now() + "." + ext;
 
   if (window.MensajeroNative && typeof window.MensajeroNative.downloadImage === "function") {
