@@ -30,6 +30,7 @@ URL: `https://odeado.github.io/mensajero/`
 
 ## Funciones
 - 🧊 **Mini vistas previas:** los modelos 3D (GLB/FBX) y las tarjetas animadas se ven en movimiento dentro de su mensaje, solo mientras están en pantalla. Toca un modelo para girarlo, pausar su animación o elegir otra. Los archivos pesados de la nube muestran su miniatura en cada dispositivo después de abrirlos por primera vez.
+- 🔗 **Visor 3D con enlaces (`visor.html`):** abre un GLB/FBX, toca "Crear enlace" y mándalo por correo. El archivo se sube al Drive compartido y cualquiera con el enlace puede verlo y descargarlo, sin cuenta. En el inicio del visor se puede dejar de compartir.
 - 🎞️ Los GIF de hasta 540 KB se envían con su movimiento; los más pesados van como foto.
 - 🗣️ **Dictado:** **+ → Dictado** convierte una frase en texto en el campo del mensaje, en español de Chile. Habla y haz una pausa: solo se inserta el resultado confirmado y la escucha termina automáticamente. Vuelve a tocar **Dictado** para agregar otra frase. **Detener** cancela la escucha pendiente sin modificar lo que ya estaba escrito. Puedes corregir el texto antes de tocar **Enviar**. Cerrar el menú no cancela la escucha; cambiar de chat, enviar, escribir manualmente o salir de la app la detiene. Si el navegador no ofrece reconocimiento de voz, la app muestra una alternativa: usar el dictado del teclado del teléfono.
 - 🔗 Los enlaces se vuelven clicables solos (`https://…`, `www.…` o `youtube.com/…`); en el APK se abren en el navegador sin salir del chat.

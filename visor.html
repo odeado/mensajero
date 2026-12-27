@@ -3,15 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d10">
+  <meta name="theme-color" content="#11181c">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Visor 3D 🧊</title>
+  <meta name="referrer" content="no-referrer">
+  <meta property="og:title" content="Modelo 3D">
+  <meta property="og:description" content="Ábrelo y gíralo en tu navegador, sin instalar nada.">
+  <title>Visor 3D</title>
   <link rel="icon" type="image/png" href="icons/favicon.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="css/model-viewer.css?v=visor-20261210">
+  <link rel="stylesheet" href="css/model-viewer.css?v=visor-20261227">
+  <link rel="stylesheet" href="css/visor.css?v=20261227">
   <!-- three.js se descarga solo cuando se abre un modelo (ver js/model-viewer.js) -->
   <script type="importmap">
   {
@@ -21,118 +23,54 @@
     }
   }
   </script>
-  <style>
-    :root { color-scheme: dark; }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      height: 100%;
-      background: #0b0d10;
-      color: #fff;
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    }
-    body {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-    }
-    .visor-landing {
-      text-align: center;
-      max-width: 420px;
-      width: 100%;
-    }
-    .visor-landing h1 {
-      font-size: 22px;
-      margin: 0 0 8px;
-    }
-    .visor-landing p {
-      color: rgba(255, 255, 255, 0.6);
-      font-size: 13.5px;
-      margin: 0 0 24px;
-      line-height: 1.5;
-    }
-    .visor-drop {
-      display: block;
-      border: 2px dashed rgba(255, 255, 255, 0.18);
-      border-radius: 18px;
-      padding: 40px 20px;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-    .visor-drop:hover,
-    .visor-drop.drag {
-      border-color: rgba(0, 168, 132, 0.65);
-      background: rgba(0, 168, 132, 0.07);
-    }
-    .visor-drop i {
-      font-size: 34px;
-      color: #00a884;
-      display: block;
-      margin-bottom: 12px;
-    }
-    .visor-drop strong {
-      display: block;
-      font-size: 15px;
-      margin-bottom: 4px;
-    }
-    .visor-drop small {
-      color: rgba(255, 255, 255, 0.5);
-    }
-    .visor-note {
-      margin-top: 18px;
-      font-size: 11.5px;
-      color: rgba(255, 255, 255, 0.35);
-    }
-  </style>
 </head>
 <body>
-  <div class="visor-landing" id="landing">
-    <h1>🧊 Visor 3D</h1>
-    <p>Abre un archivo .fbx o .glb y gíralo con el dedo (un dedo gira, dos dedos acercan/mueven). No se sube a ningún lado: se queda en tu equipo.</p>
-    <label class="visor-drop" id="drop" for="file-input">
+  <!-- Quien abre un enlace recibido -->
+  <main class="visor-landing hidden" id="received">
+    <h1 id="received-name">Modelo 3D</h1>
+    <p>Te compartieron este modelo. Puedes girarlo y acercarlo aquí mismo.</p>
+    <button type="button" class="visor-btn primary" id="received-open"><i class="fa-solid fa-cube"></i> Ver modelo</button>
+  </main>
+
+  <!-- Quien quiere abrir y compartir un modelo -->
+  <main class="visor-landing hidden" id="landing">
+    <h1>Visor 3D</h1>
+    <p>Abre un modelo para verlo. Si quieres, después creas un enlace y lo mandas por correo.</p>
+    <label class="visor-drop" for="file-input">
       <i class="fa-solid fa-cube"></i>
-      <strong>Elegir archivo .fbx o .glb</strong>
-      <small>o arrástralo aquí</small>
+      <strong>Elegir archivo .glb o .fbx</strong>
+      <small>o arrástralo a esta página</small>
     </label>
-    <input type="file" id="file-input" accept=".fbx,.FBX,.glb,.GLB" style="display:none;">
-    <p class="visor-note">Modelos pesados pueden tardar unos segundos en abrir.</p>
-  </div>
+    <input type="file" id="file-input" accept=".fbx,.FBX,.glb,.GLB">
+    <p class="visor-error" id="landing-error" role="alert"></p>
+    <p class="visor-note">El archivo se queda en tu equipo hasta que crees un enlace.</p>
+    <section class="visor-links hidden" id="links">
+      <h2>Enlaces creados en este equipo</h2>
+      <ul id="links-list"></ul>
+    </section>
+  </main>
 
-  <script type="module">
-    import { openModelViewerFromFile } from "./js/model-viewer.js";
+  <dialog class="visor-dialog" id="share-dialog" aria-labelledby="share-title">
+    <button type="button" class="visor-dialog-close" id="share-close" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button>
+    <h2 id="share-title">Compartir modelo</h2>
+    <div id="share-ask">
+      <p>El modelo se subirá a la cuenta de Google de tu MSN. <strong>Cualquiera que tenga el enlace podrá verlo y descargarlo</strong>, sin cuenta ni contraseña.</p>
+      <p>Después puedes dejar de compartirlo desde la página de inicio del visor.</p>
+      <button type="button" class="visor-btn primary" id="share-create">Subir y crear enlace</button>
+    </div>
+    <div id="share-ready" class="hidden">
+      <p>Tu enlace está listo. Quien lo abra verá el modelo en su navegador.</p>
+      <input type="text" id="share-url" readonly aria-label="Enlace del modelo">
+      <div class="visor-row">
+        <button type="button" class="visor-btn primary" id="share-copy">Copiar enlace</button>
+        <a class="visor-btn" id="share-gmail" target="_blank" rel="noopener">Enviar con Gmail</a>
+        <a class="visor-btn" id="share-mail">Otro correo</a>
+        <button type="button" class="visor-btn hidden" id="share-native">Más opciones</button>
+      </div>
+    </div>
+    <p class="visor-status" id="share-status" role="status"></p>
+  </dialog>
 
-    const drop = document.getElementById("drop");
-    const input = document.getElementById("file-input");
-
-    function openFile(file) {
-      if (!file) return;
-      if (!/\.(fbx|glb)$/i.test(file.name)) {
-        alert("Elige un archivo .fbx o .glb");
-        return;
-      }
-      openModelViewerFromFile(file);
-    }
-
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      input.value = "";
-      openFile(file);
-    });
-
-    ["dragover", "dragenter"].forEach((ev) =>
-      drop.addEventListener(ev, (e) => {
-        e.preventDefault();
-        drop.classList.add("drag");
-      })
-    );
-    ["dragleave", "drop"].forEach((ev) =>
-      drop.addEventListener(ev, (e) => {
-        e.preventDefault();
-        drop.classList.remove("drag");
-      })
-    );
-    drop.addEventListener("drop", (e) => openFile(e.dataTransfer?.files?.[0]));
-  </script>
+  <script type="module" src="js/visor.js?v=20261227"></script>
 </body>
 </html>

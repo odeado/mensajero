@@ -22,10 +22,27 @@ async function loadExporter() {
   return { GLTFExporter, SimplifyModifier, BufferGeometryUtils };
 }
 
+// Los GLB comprimidos (Draco o Meshopt) necesitan un lector extra; se baja solo si hace falta.
+async function gltfLoaderFor(buf, GLTFLoader) {
+  const loader = new GLTFLoader();
+  const view = new DataView(buf);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, view.getUint32(12, true))));
+  const used = json.extensionsUsed || [];
+  if (used.includes("KHR_draco_mesh_compression")) {
+    const { DRACOLoader } = await import("three/addons/loaders/DRACOLoader.js");
+    loader.setDRACOLoader(new DRACOLoader().setDecoderPath("https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/"));
+  }
+  if (used.includes("EXT_meshopt_compression")) {
+    const { MeshoptDecoder } = await import("three/addons/libs/meshopt_decoder.module.js");
+    loader.setMeshoptDecoder(MeshoptDecoder);
+  }
+  return loader;
+}
+
 async function parseModel(buf, isGLB) {
   if (isGLB) {
     const { GLTFLoader } = await loadThree();
-    const gltf = await new GLTFLoader().parseAsync(buf, "");
+    const gltf = await (await gltfLoaderFor(buf, GLTFLoader)).parseAsync(buf, "");
     return { obj: gltf.scene, animations: gltf.animations };
   }
   const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
@@ -58,6 +75,7 @@ function closeModelViewer() {
   current = null;
   document.removeEventListener("keydown", onViewerKey, true);
   v.overlay.remove();
+  v.onClose?.();
   if (!v.renderer) return; // se cerró antes de terminar de cargar
   cancelAnimationFrame(v.raf);
   window.removeEventListener("resize", v.onResize);
@@ -89,7 +107,7 @@ function fitCameraToObject(THREE, camera, controls, object) {
   controls.update();
 }
 
-async function buildViewer(title) {
+async function buildViewer(title, { onClose } = {}) {
   closeModelViewer(); // solo uno a la vez, aunque se toque dos veces
   const overlay = document.createElement("div");
   overlay.className = "model-viewer-overlay";
@@ -107,7 +125,7 @@ async function buildViewer(title) {
   const stage = overlay.querySelector(".model-viewer-stage");
   overlay.querySelector(".model-viewer-close").addEventListener("click", closeModelViewer);
   document.addEventListener("keydown", onViewerKey, true);
-  current = { overlay };
+  current = { overlay, onClose };
   const hint = overlay.querySelector(".model-viewer-hint");
   const usage = hint.textContent;
   hint.textContent = "Cargando modelo…";
@@ -158,7 +176,7 @@ async function buildViewer(title) {
     renderer.render(scene, camera);
   }
 
-  current = { overlay, renderer, scene, camera, controls, object: null, mixer: null, onResize: resize, raf: 0 };
+  current = { overlay, onClose, renderer, scene, camera, controls, object: null, mixer: null, onResize: resize, raf: 0 };
   const self = current;
   animate();
 
@@ -166,6 +184,8 @@ async function buildViewer(title) {
     THREE,
     overlay,
     scene,
+    renderer,
+    controls,
     // Pose original para exportar; devuelve cómo seguir con la animación.
     rest() {
       const { mixer, action } = self;
@@ -451,4 +471,23 @@ export function openModelViewerFromDataUrl(dataUrl, name) {
 // Abre un .FBX o .GLB original que se bajó de la nube. Devuelve su miniatura.
 export function openModelViewerFromBlob(blob, name) {
   return openReceived(name, /\.glb$/i.test(name || ""), () => blob.arrayBuffer());
+}
+
+// Para la página visor.html: abre un modelo desde cualquier origen. getBuffer recibe
+// una función para mostrar el avance. Devuelve el visor, o null si se cerró o falló.
+export async function openModelViewer(name, getBuffer, { onClose } = {}) {
+  const viewer = await buildViewer(name, { onClose });
+  if (!viewer) return null;
+  try {
+    const buf = await getBuffer(viewer.setHint);
+    viewer.setHint("Preparando modelo…");
+    const isGLB = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(4, buf.byteLength))) === "glTF";
+    const { obj, animations } = await parseModel(buf, isGLB);
+    viewer.setObject(obj, animations);
+    return viewer.overlay.isConnected ? viewer : null;
+  } catch (err) {
+    console.error(err);
+    viewer.setHint(err?.userMessage || "No se pudo leer ese archivo. ¿Es un .glb o .fbx válido?");
+    return null;
+  }
 }

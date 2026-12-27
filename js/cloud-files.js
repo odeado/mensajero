@@ -95,6 +95,48 @@ export async function downloadFromCloud(key) {
   return res.blob();
 }
 
+// ---------- Enlaces públicos (visor.html) ----------
+// Cualquiera con el enlace puede ver y descargar el archivo, sin cuenta de Google.
+async function drive(path, options = {}) {
+  const token = await getAccessToken();
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${path}`, {
+    ...options,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+  });
+  return res;
+}
+
+export async function shareInCloud(key) {
+  const res = await drive(`${encodeURIComponent(key)}/permissions`, {
+    method: "POST",
+    body: JSON.stringify({ type: "anyone", role: "reader" })
+  });
+  if (!res.ok) throw new Error("no-se-pudo-compartir");
+}
+
+// Quita el acceso público; el archivo sigue guardado en el Drive.
+export async function unshareInCloud(key) {
+  const res = await drive(`${encodeURIComponent(key)}/permissions/anyoneWithLink`, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error("no-se-pudo-dejar-de-compartir");
+}
+
+// Baja un archivo compartido sin iniciar sesión. onProgress recibe los bytes leídos.
+export async function downloadShared(key, onProgress) {
+  const res = await fetch(`https://drive.usercontent.google.com/download?id=${encodeURIComponent(key)}&export=download&confirm=t`);
+  if (!res.ok || (res.headers.get("content-type") || "").includes("text/html")) throw new Error("enlace-no-disponible");
+  const chunks = [];
+  let read = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    read += value.length;
+    onProgress?.(read);
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
 export function formatBytes(n) {
   const num = Number(n) || 0;
   if (num < 1024) return `${num} B`;

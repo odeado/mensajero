@@ -1,6 +1,6 @@
 // Service worker: permite instalar la app como PWA, abrir sin señal y recibir notificaciones activas.
 // Estrategia "red primero" con respaldo en caché para que siempre esté al día.
-const CACHE = "chat-mini-previa-20261225";
+const CACHE = "chat-visor-enlaces-20261227";
 
 const PRECACHE_ASSETS = [
   "./",
@@ -19,9 +19,11 @@ const PRECACHE_ASSETS = [
   "./css/composer.css",
   "./css/themes.css",
   "./css/model-viewer.css",
+  "./css/visor.css",
   "./js/app.js",
   "./js/notify.js",
   "./js/model-viewer.js",
+  "./js/visor.js",
   "./js/model-preview.js",
   "./js/card-preview.js",
   "./js/thumb-cache.js",
