@@ -1,8 +1,8 @@
 // Página visor.html. Dos usos:
 //  - sin nada en la dirección: abrir un .glb/.fbx del equipo y, si se quiere, crear un enlace;
 //  - con #m=<id de Drive>&n=<nombre>: mostrar un modelo que alguien compartió.
-import { openModelViewer } from "./model-viewer.js";
-import { uploadToCloud, shareInCloud, unshareInCloud, downloadShared, formatBytes, preloadGoogleIdentity } from "./cloud-files.js";
+import { openModelViewer } from "./model-viewer.js?v=20261227b"; // subir la versión al cambiar el archivo: el navegador guarda copias 10 minutos
+import { uploadToCloud, shareInCloud, unshareInCloud, downloadShared, canShareLinks, formatBytes, preloadGoogleIdentity } from "./cloud-files.js?v=20261227b";
 
 const $ = (id) => document.getElementById(id);
 const landing = $("landing"), received = $("received"), dialog = $("share-dialog");
@@ -70,7 +70,7 @@ function addTools(viewer, file) {
       change.catch(() => {});
     }));
   }
-  if (file) {
+  if (file && canShareLinks()) {
     const share = document.createElement("button");
     share.type = "button";
     share.className = "visor-btn primary";

@@ -8,7 +8,8 @@
 //
 // Hay que completar GOOGLE_CLIENT_ID en config.js antes de que esto funcione
 // (ver google-drive/LEEME.md).
-import { GOOGLE_CLIENT_ID } from "./config.js";
+import * as config from "./config.js?v=20261227b";
+const { GOOGLE_CLIENT_ID } = config;
 
 const SCOPE = "https://www.googleapis.com/auth/drive.file";
 
@@ -120,10 +121,14 @@ export async function unshareInCloud(key) {
   if (!res.ok && res.status !== 404) throw new Error("no-se-pudo-dejar-de-compartir");
 }
 
+// Quien recibe un enlace no inicia sesión: Google exige entonces una clave de API
+// (ver google-drive/LEEME.md, paso 7). Sin ella no se pueden crear enlaces.
+export const canShareLinks = () => !!config.GOOGLE_API_KEY;
+
 // Baja un archivo compartido sin iniciar sesión. onProgress recibe los bytes leídos.
 export async function downloadShared(key, onProgress) {
-  const res = await fetch(`https://drive.usercontent.google.com/download?id=${encodeURIComponent(key)}&export=download&confirm=t`);
-  if (!res.ok || (res.headers.get("content-type") || "").includes("text/html")) throw new Error("enlace-no-disponible");
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(key)}?alt=media&key=${encodeURIComponent(config.GOOGLE_API_KEY || "")}`);
+  if (!res.ok) throw new Error("enlace-no-disponible");
   const chunks = [];
   let read = 0;
   const reader = res.body.getReader();

@@ -91,3 +91,18 @@ falta compartir nada entre cuentas.
 
 Entrando a https://drive.google.com con la cuenta dedicada, en
 "Reciente" o buscando el nombre, ahí aparecen todos.
+
+## 7. Clave para los enlaces del visor 3D
+
+Quien recibe un enlace no inicia sesión, y Google pide una clave de API para eso.
+
+1. En https://console.cloud.google.com/apis/credentials, con el mismo proyecto del
+   Client ID: "Crear credenciales" → "Clave de API".
+2. En "Restricciones de aplicaciones" elegir "Sitios web" y agregar
+   `https://odeado.github.io/*`.
+3. En "Restricciones de API" elegir "Restringir clave" → solo "Google Drive API".
+4. Guardar, copiar la clave y pegarla entre las comillas de `GOOGLE_API_KEY`
+   en `js/config.js`.
+
+La clave queda a la vista en la página; por eso importan las dos restricciones.
+Mientras esté vacía, el visor no muestra "Crear enlace".

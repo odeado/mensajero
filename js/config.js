@@ -47,3 +47,8 @@ export const videoCallConfig = {
 
 // El "Client ID" que te da Google Cloud Console al crear las credenciales OAuth.
 export const GOOGLE_CLIENT_ID = "326695016779-padrkffj16en1fs841ci3resmnd40fg5.apps.googleusercontent.com";
+
+// Clave de API para que quien recibe un enlace del visor 3D pueda ver el modelo sin cuenta.
+// Es pública: en Google Cloud debe quedar limitada a este sitio y solo a Google Drive API
+// (ver google-drive/LEEME.md, paso 7).
+export const GOOGLE_API_KEY = "";

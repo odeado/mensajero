@@ -1,6 +1,6 @@
 // Service worker: permite instalar la app como PWA, abrir sin señal y recibir notificaciones activas.
 // Estrategia "red primero" con respaldo en caché para que siempre esté al día.
-const CACHE = "chat-visor-enlaces-20261227";
+const CACHE = "chat-visor-enlaces-20261227b";
 
 const PRECACHE_ASSETS = [
   "./",
